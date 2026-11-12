@@ -348,3 +348,162 @@ def measure_primary_building_distances(
         geometry="geometry",
         crs=edges_gdf.crs,
     )
+
+
+# ---------------------------------------------------------------------------
+# Schema fields: parcel and primary-building geometry
+# ---------------------------------------------------------------------------
+
+PARALLEL_THRESHOLD = np.sqrt(0.5)  # cos(45 degrees): a side this close to the front counts as parallel
+
+
+def front_unit_vectors(parcel_edges_gdf: gpd.GeoDataFrame) -> dict:
+    """Unit vector along each parcel's front edge (first to last vertex)."""
+    front = parcel_edges_gdf.loc[parcel_edges_gdf["edge_type"] == "front"]
+    front = front.drop_duplicates("MAP_PAR_ID")
+    vectors = {}
+    for parcel_id, geometry in zip(front["MAP_PAR_ID"], front.geometry):
+        start = np.array(geometry.coords[0][:2])
+        end = np.array(geometry.coords[-1][:2])
+        length = np.linalg.norm(end - start)
+        if length > 0:
+            vectors[parcel_id] = (end - start) / length
+    return vectors
+
+
+def lot_dimensions(parcel_edges_gdf: gpd.GeoDataFrame) -> pd.DataFrame:
+    """
+    Lot depth and frontage from each parcel's minimum rotated rectangle.
+
+    lot_frontage_ft: length of the front edge.
+    lot_depth_ft:    length of a side perpendicular to the front edge (the
+                     side_1 edge), i.e. the distance from front to back line.
+    Parcels with no front edge use the longer of the two side lengths as depth,
+    and frontage is null. lot_dimension_method records which rule applied.
+    """
+    records = []
+    for parcel_id, group in parcel_edges_gdf.groupby("MAP_PAR_ID"):
+        by_type = dict(zip(group["edge_type"], group["edge_length"]))
+        by_number = dict(zip(group["edge_num"], group["edge_length"]))
+        if "front" in by_type:
+            records.append({
+                "MAP_PAR_ID": parcel_id,
+                "lot_depth_ft": by_type.get("side_1", np.nan),
+                "lot_frontage_ft": by_type["front"],
+                "lot_dimension_method": "front_edge",
+            })
+        else:
+            records.append({
+                "MAP_PAR_ID": parcel_id,
+                "lot_depth_ft": max(by_number.get(0, np.nan), by_number.get(1, np.nan)),
+                "lot_frontage_ft": np.nan,
+                "lot_dimension_method": "longest_side_no_front_edge",
+            })
+    return pd.DataFrame(records)
+
+
+def parcel_fields(
+    parcels_gdf: gpd.GeoDataFrame,
+    parcel_edges_gdf: gpd.GeoDataFrame,
+) -> gpd.GeoDataFrame:
+    """
+    One point per parcel (point on surface, EPSG:2249) with the WGS84 centroid
+    coordinates and the lot depth and frontage as attributes.
+    """
+    points = gpd.GeoDataFrame(
+        {"MAP_PAR_ID": parcels_gdf["MAP_PAR_ID"].to_numpy()},
+        geometry=parcels_gdf.geometry.representative_point().values,
+        crs=parcels_gdf.crs,
+    )
+    wgs84 = points.to_crs(4326)
+    points["geometry_props_centroid_lat"] = wgs84.geometry.y.to_numpy()
+    points["geometry_props_centroid_lon"] = wgs84.geometry.x.to_numpy()
+    return points.merge(
+        lot_dimensions(parcel_edges_gdf), on="MAP_PAR_ID", how="left", validate="one_to_one"
+    )
+
+
+def yard_lines(yard_distances_gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """
+    Front and rear yard distance lines (EPSG:2249) for parcels with a primary
+    building. yard is 'front' or 'rear'.
+    """
+    rows = yard_distances_gdf.loc[
+        yard_distances_gdf["has_primary_building"].astype(bool)
+        & yard_distances_gdf["yard"].isin(["front", "back"])
+    ]
+    result = gpd.GeoDataFrame(
+        {
+            "MAP_PAR_ID": rows["MAP_PAR_ID"].to_numpy(),
+            "yard": rows["yard"].replace({"back": "rear"}).to_numpy(),
+            "distance_ft": rows["distance_ft"].to_numpy(),
+        },
+        geometry=rows.geometry.values,
+        crs=yard_distances_gdf.crs,
+    )
+    return result.reset_index(drop=True)
+
+
+def primary_building_lines(
+    buildings_gdf: gpd.GeoDataFrame,
+    parcels_gdf: gpd.GeoDataFrame,
+    parcel_edges_gdf: gpd.GeoDataFrame,
+) -> gpd.GeoDataFrame:
+    """
+    Depth and width lines (EPSG:2249) for each parcel's primary building.
+
+    Same rules as the yard stage: only primary structures are used, and each is
+    assigned to the parcel containing its representative point. A parcel with
+    several assigned primary buildings uses the largest footprint.
+
+    The footprint's minimum rotated rectangle is oriented to the parcel's front
+    edge. The depth line joins the midpoints of the two sides parallel to the
+    front, so its length is the depth (the side perpendicular to the front). The
+    width line joins the midpoints of the other two sides.
+    """
+    buildings = buildings_gdf.reset_index(drop=True)
+    primary = buildings.loc[buildings["is_primary_structure"].eq(1)]
+    points = gpd.GeoDataFrame(
+        geometry=primary.geometry.representative_point(),
+        index=primary.index,
+        crs=buildings.crs,
+    )
+    hits = gpd.sjoin(
+        points,
+        parcels_gdf[["MAP_PAR_ID", "geometry"]],
+        how="inner",
+        predicate="within",
+    )
+    parcels_per_building = hits.groupby(level=0)["MAP_PAR_ID"].agg(list)
+    single = parcels_per_building[parcels_per_building.str.len() == 1].str[0]
+    assigned = pd.DataFrame({"building_id": single.index, "MAP_PAR_ID": single.to_numpy()})
+    assigned["footprint_sqft"] = buildings.geometry.loc[assigned["building_id"]].area.to_numpy()
+    chosen = assigned.sort_values("footprint_sqft", ascending=False).drop_duplicates("MAP_PAR_ID")
+
+    fronts = front_unit_vectors(parcel_edges_gdf)
+    columns = ["MAP_PAR_ID", "dimension", "length_ft", "dimension_method", "geometry"]
+    records = []
+    for parcel_id, building_id in zip(chosen["MAP_PAR_ID"], chosen["building_id"]):
+        rectangle = buildings.geometry.loc[building_id].minimum_rotated_rectangle
+        corners = np.array(rectangle.exterior.coords)[:4]
+        sides = [corners[(i + 1) % 4] - corners[i] for i in range(4)]
+        lengths = [np.linalg.norm(side) for side in sides]
+        midpoints = [(corners[i] + corners[(i + 1) % 4]) / 2 for i in range(4)]
+
+        front = fronts.get(parcel_id)
+        if front is not None:
+            # Sides 0 and 2 are one opposite pair, sides 1 and 3 the other.
+            direction = sides[0] / lengths[0]
+            width_pair = 0 if abs(np.dot(direction, front)) >= PARALLEL_THRESHOLD else 1
+            method = "front_edge"
+        else:
+            width_pair = 0 if lengths[0] <= lengths[1] else 1
+            method = "longest_side_no_front_edge"
+        depth_pair = 1 - width_pair
+
+        depth_line = LineString([tuple(midpoints[width_pair]), tuple(midpoints[width_pair + 2])])
+        width_line = LineString([tuple(midpoints[depth_pair]), tuple(midpoints[depth_pair + 2])])
+        records.append([parcel_id, "depth", depth_line.length, method, depth_line])
+        records.append([parcel_id, "width", width_line.length, method, width_line])
+
+    return gpd.GeoDataFrame(records, columns=columns, geometry="geometry", crs=buildings.crs)
