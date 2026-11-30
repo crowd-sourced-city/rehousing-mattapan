@@ -30,13 +30,13 @@ or more confident calls are in [ASSUMPTIONS.md](ASSUMPTIONS.md).
      studio–3 bed).
    - Miro uses bedrooms to *filter* options.
    - "2 bedrooms" sits in both the 1–2 and 2–3 buckets.
-5. **Add Another Floor and Attach in Your Front Yard** always return "Closer look needed" (Figma). Miro has full
-   calculations for both:
-   - Front yard: corner rules, 10 ft driveway side yard, depth − 5 ft.
-   - Add a floor: Miro's "addition taller than the house → remove" would rule out every added floor, which seems
-     wrong.
-
-   Implement Miro's calculations?
+5. **Add Another Floor and Attach in Your Front Yard** now use Miro's calculations (implemented; they no longer always
+   return "Closer look needed").
+   - Front yard: depth forward ≤ front setback − 5 ft. Corner lots (second street) and trees or utilities still return
+     *Closer look needed*. The 10 ft driveway side yard applies to side additions, not this option.
+   - Add a floor: the addition-height rule is read as "the added floor is no taller than the existing building"
+     (building height ÷ stories). Confirm this reading with the City. Because the added floor is a share of the total
+     height, this check passes whenever stories ≥ 1, so it only catches bad height data.
 6. **One vs two backyard options.** The Guidebook has mid-sized and large backyard ADUs; Miro gives both the same
    logic; the tool merges them into one.
 7. **Fire access estimates.**

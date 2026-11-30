@@ -152,8 +152,13 @@ Other fire-related rules:
   - ceiling under 7′6″ → *Not supported*
   - fully below ground → *Closer look* (egress windows)
   - in a flood zone → *Closer look* (must be above base flood elevation)
-- **Add Another Floor** and **Attach in Your Front Yard:** fixed *Closer look needed*, as in Figma. Exceeding
-  3.5 stories or 40 ft still gives *Not supported*.
+- **Add Another Floor**: stories + 1 ≤ 3½ and height after ≤ 40 ft, each *Not supported* if
+  exceeded. The added floor (height ÷ stories) must be no taller than the existing building. This reads the Article 2
+  addition rule as applying to one added floor (see OPEN_QUESTIONS). The new home must be ≤ 1,250 sq ft and ≤ 75% of
+  the principal unit, else *Not supported*. An engineer still confirms the structure, so a result is *Looks possible*
+  with that as a next step.
+- **Attach in Your Front Yard** (Miro front-yard rules): room forward = front setback − 5 ft. Going deeper than that,
+  or having no room, is *Not supported*. Corner lots (second street) and trees or utilities give *Closer look needed*.
 - **One "Build in Your Backyard" option** (the Guidebook's mid-sized and large backyard designs are merged).
 - The **corner-lot** street-side yard is the wider side yard minus 5 ft, and must leave ≥ 7 ft.
 

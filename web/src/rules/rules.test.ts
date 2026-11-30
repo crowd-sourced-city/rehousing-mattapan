@@ -111,8 +111,33 @@ describe('options', () => {
     expect(OPTION_BY_ID.split.evaluate(p, {}, { fitsInside: 'yes', selfContained: 'no' }).status).toBe('notsupported');
     expect(OPTION_BY_ID.split.evaluate(p, {}, { fitsInside: 'yes', selfContained: 'yes', entrance: 'own' }).status).toBe('possible');
   });
-  it('front yard always needs a closer look (open question)', () => {
-    expect(OPTION_BY_ID.front.evaluate(p, {}, {}).status).toBe('closer');
+  it('front yard: depth must leave 5 ft open at the lot line (front setback − 5 ft)', () => {
+    const front = OPTION_BY_ID.front;
+    const house = { ...p, frontYard: 20, corner: false };
+    // 20 ft setback → up to 15 ft forward.
+    expect(front.evaluate(house, {}, { depth: '10', obstacles: 'no' }).status).toBe('possible');
+    expect(front.evaluate(house, {}, { depth: '20', obstacles: 'no' }).status).toBe('notsupported');
+    // Depth not chosen yet → info, showing the room available.
+    expect(front.evaluate(house, {}, {}).status).toBe('info');
+    expect(front.evaluate(house, {}, {}).metrics.find((m) => m.label === 'Room to build forward')?.value).toBe('Up to 15 ft');
+    // Front setback of exactly 5 ft leaves no room.
+    expect(front.evaluate({ ...house, frontYard: 5 }, {}, { depth: '5', obstacles: 'no' }).status).toBe('notsupported');
+    // Trees/utilities or a corner lot still need a closer look.
+    expect(front.evaluate(house, {}, { depth: '10', obstacles: 'yes' }).status).toBe('closer');
+    expect(front.evaluate({ ...house, corner: true }, {}, { depth: '10', obstacles: 'no' }).status).toBe('closer');
+  });
+  it('add a floor: the added floor is compared with the existing building height', () => {
+    const floor = OPTION_BY_ID.floor;
+    const twoStory = { ...p, units: 1, stories: 2, houseHeight: 24, livingArea: 2000 };
+    const ok = { confirmStories: 'yes', heightKnown: 'records', bedrooms: '1' };
+    // 2 stories, 24 ft → one floor ≈ 12 ft, after ≈ 36 ft; 600 sq ft home fits the size limit.
+    expect(floor.evaluate(twoStory, {}, ok).status).toBe('possible');
+    // A 3-bedroom home (1,100 sq ft) is over 75% of a 1,000 sq ft principal unit (750 sq ft).
+    expect(floor.evaluate({ ...twoStory, livingArea: 1000 }, {}, { ...ok, bedrooms: '3' }).status).toBe('notsupported');
+    // Height after adding a floor above 40 ft → not supported.
+    expect(floor.evaluate({ ...twoStory, houseHeight: 30 }, {}, ok).status).toBe('notsupported');
+    // Unknown height → info, not a guess.
+    expect(floor.evaluate({ ...twoStory, houseHeight: null }, {}, ok).status).toBe('info');
   });
   it('add a floor on a 3-story house is not supported', () => {
     expect(OPTION_BY_ID.floor.evaluate({ ...p, stories: 3 }, {}, {}).status).toBe('notsupported');
