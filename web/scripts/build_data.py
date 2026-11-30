@@ -35,8 +35,8 @@ REAR_SETBACK = 20.0
 DETACHED_FROM_HOUSE = 5.0
 DETACHED_FROM_ACCESSORY = 8.0
 DETACHED_REAR = 10.0
-MIN_UNIT_SQFT = 220.0  # 780 CMR efficiency dwelling minimum used by the team tree
-MIN_UNIT_SIDE = 12.0  # assumed narrowest usable dimension for a 220 sf unit
+MIN_UNIT_SQFT = 330.0  # minimum efficiency ADU size (Boston ADU Guidebook); team verdict
+MIN_UNIT_SIDE = 12.0  # assumed narrowest usable dimension for a 330 sf unit
 
 DEFAULT_DRIVE = Path(
     "~/Library/CloudStorage/GoogleDrive-aaga@mit.edu/My Drive/11_458_ProjectFolder_2026"

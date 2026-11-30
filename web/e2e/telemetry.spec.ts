@@ -31,7 +31,7 @@ test('the homeowner flow sends step events, and never an address or lot ID', asy
   await expect(page).toHaveURL(/#\/options/);
   await page.getByText(/how we checked/i).first().click();
 
-  await page.goto('#/option/rear-medium');
+  await page.goto('#/option/rear');
   await page.locator('.btn.primary').first().click();
   await answerAll(page);
   await page.locator('.btn.primary').last().click();
@@ -59,8 +59,8 @@ test('the homeowner flow sends step events, and never an address or lot ID', asy
     expect(names, name).toContain(name);
 
   expect(ev.find((e) => e.event === 'lot_selected')).toMatchObject({ via: 'search', lot_size: 'medium', supported: true });
-  expect(ev.find((e) => e.event === 'option_result')).toMatchObject({ option: 'rear-medium' });
-  expect(ev.find((e) => e.event === 'navigated_back')).toMatchObject({ from: '/option/rear-medium/result', to: '/option/rear-medium/questions' });
+  expect(ev.find((e) => e.event === 'option_result')).toMatchObject({ option: 'rear' });
+  expect(ev.find((e) => e.event === 'navigated_back')).toMatchObject({ from: '/option/rear/result', to: '/option/rear/questions' });
   expect(ev.filter((e) => e.event === '$pageview').map((e) => e.route)).toContain('/options');
 
   // Privacy: nothing identifying in any event.

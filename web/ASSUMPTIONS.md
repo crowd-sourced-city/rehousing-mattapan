@@ -75,11 +75,10 @@ Of the 2,254 supported parcels, 1,586 pass and 668 fail.
 
 - Lot size is set by **street-facing width** (`lot_frontage_ft`): small < 40 ft, medium 40–60 ft, large ≥ 60 ft,
   per the Guidebook (p. 33) and Miro Z-22. This is strict width bands only, which is an open question.
-- Options shown:
-  - **Small lots:** Split, Attic, Add a Floor, Basement, Extend Into the Rear Yard.
-  - **Medium lots:** Extend Towards the Backyard, Attach on a Corner Lot, Attach on the Side, Adapt Your Garage.
-  - **Large lots:** the four medium options plus Build in Your Backyard and Attach in Your Front Yard (as in the
-    Figma "Medium & Larger Lots" prototype).
+- **Every option is checked on every lot.** Lot width no longer hides any option. The Guidebook's suggested lot size is
+  kept as metadata only. Options: Split, Attic, Add a Floor, Basement, Extend Into the Rear Yard (one card, covering the
+  Guidebook's small-lot and medium-lot rear designs, pp. 55 and 87), Attach on a Corner Lot (only where the lot touches two
+  streets), Attach on the Side, Adapt Your Garage, Build in Your Backyard, Attach in Your Front Yard.
 - Options that can't apply to this lot are collapsed into a hidden **"Show N options not available here"** section.
   Examples are Corner on a non-corner lot, and Garage with no garage on record when the user said there isn't one.
 
@@ -91,19 +90,19 @@ Of the 2,254 supported parcels, 1,586 pass and 668 fail.
   stories is used instead. For most homes the 1,250 sf cap is the tighter limit anyway.
 - **Detached ADU:** at most the smaller of 900 sf or the house footprint, and no taller than the smaller of
   1.5 stories or the house.
-- **Minimum space:** 220 sf envelope (Miro E-02); 330 sf for one person + 100 sf per extra person (Guidebook).
+- **Minimum space:** 330 sf for one person + 100 sf per extra person (Guidebook, minimum efficiency ADU). The same 330 sf is the minimum for the buildable-area check (team verdict; it replaces the earlier 220 sf envelope from Miro E-02).
 - **Bedrooms → floor area** (to compare against the caps): studio 450, 1 bed 600, 2 bed 850, 3 bed 1,100 sf.
   These are rough values picked within the Guidebook's 420–1,350 GSF design range.
 
 ## Buildable area (pre-computed in `build_data.py`)
 
 - **Attached envelope:** parcel minus a 5 ft front strip, 3 ft side strips and a 20 ft rear strip (buffers of the
-  classified bounding-box edges), minus all buildings. It "fits" if one piece is ≥ 220 sf and at least 12 ft wide.
+  classified bounding-box edges), minus all buildings. It "fits" if one piece is ≥ 330 sf and at least 12 ft wide. The rebuild changed 26 parcels' fit flags (22 detached, 4 attached).
 - **Detached envelope:** 5 ft front, 3 ft side and 10 ft rear strips; 5 ft from the house; 8 ft from accessory
   buildings (Miro / Figma C2). The largest square that fits is stored and compared with the wanted footprint.
-- **Rear additions** are assumed to be the house's width, capped at 24 ft, when estimating new coverage.
+- **Rear additions** are assumed to be as wide as the house when estimating new coverage and floor area. There is no separate cap; 24 ft is used only if the house width is unknown.
 - **Side additions:** the usable width is side yard − 3 ft, or − 10 ft if there's a driveway on that side
-  (Sec. 60-33.5). It must leave at least 7 ft (Miro T-05), so a side yard of 10 ft or more is needed. Left and right
+  (Sec. 60-33.5). It must leave at least 7 ft (Miro T-05), so a side yard of 17 ft or more is needed with a driveway, or 10 ft without one. City data has no driveway field, so the driveway answer comes only from the user: until it is answered, a side yard that needs it shows "More information needed" on the card and on the Explore page. Left and right
   are worked out from the front edge's orientation.
 - **Garage** = the largest footprint on the parcel with building land-use code `G` (466 supported parcels). The user
   confirms it on the details form.
@@ -120,8 +119,8 @@ swapped.
 | Behind the house with < 20 ft of side frontage (side yard < 20 ft) | door ≤ 25 ft, no sprinkler increase |
 
 When a unit sits behind the house without that 20 ft frontage:
-- **Detached:** sprinklers + a 10 ft firefighter path + wayfinding *may* be accepted. Shown as a requirement to look
-  at.
+- **Detached:** sprinklers + a 10 ft firefighter path + wayfinding *may* be accepted. Because that acceptance is
+  discretionary, the result is "Closer look needed" (not "Looks possible").
 - **Attached:** it needs an interior throughway to the main entrance. If there isn't one, the result is "Closer look
   needed".
 
@@ -135,8 +134,7 @@ Other fire-related rules:
   - garage / backyard: measured from the footprint or the envelope
 - **Building-code sprinklers:** an attached or internal ADU that makes 3+ units in one building needs sprinklers.
 - **Converted rear garage:** sprinklers if it's > 25 ft from the street and behind the house (Guidebook / Miro F-04).
-- **A sprinkler requirement alone doesn't downgrade a result.** It appears as a "requirement to look at" and a cost
-  note. The status drops only when access fails even with sprinklers.
+- **A sprinkler requirement is a closer-look item.** Any option that needs sprinklers for fire access shows "Closer look needed" (backyard, rear extension, garage, attic, basement, split). The status is "Not supported" only when access fails even with sprinklers.
 - The 3 ft exit path to the street (Miro F-01/02/05) isn't in our data. It always appears as "confirm with a
   professional".
 
@@ -154,8 +152,13 @@ Other fire-related rules:
   - ceiling under 7′6″ → *Not supported*
   - fully below ground → *Closer look* (egress windows)
   - in a flood zone → *Closer look* (must be above base flood elevation)
-- **Add Another Floor** and **Attach in Your Front Yard:** fixed *Closer look needed*, as in Figma. Exceeding
-  3.5 stories or 40 ft still gives *Not supported*.
+- **Add Another Floor**: stories + 1 ≤ 3½ and height after ≤ 40 ft, each *Not supported* if
+  exceeded. The added floor (height ÷ stories) must be no taller than the existing building. This reads the Article 2
+  addition rule as applying to one added floor (see OPEN_QUESTIONS). The new home must be ≤ 1,250 sq ft and ≤ 75% of
+  the principal unit, else *Not supported*. An engineer still confirms the structure, so a result is *Looks possible*
+  with that as a next step.
+- **Attach in Your Front Yard** (Miro front-yard rules): room forward = front setback − 5 ft. Going deeper than that,
+  or having no room, is *Not supported*. Corner lots (second street) and trees or utilities give *Closer look needed*.
 - **One "Build in Your Backyard" option** (the Guidebook's mid-sized and large backyard designs are merged).
 - The **corner-lot** street-side yard is the wider side yard minus 5 ft, and must leave ≥ 7 ft.
 

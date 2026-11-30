@@ -40,7 +40,7 @@ export const RULES = {
   // GUIDE p.17 / 780 CMR efficiency unit
   minUnitSqftOnePerson: 330,
   extraSqftPerPerson: 100,
-  minEnvelopeSqft: 220, // MIRO E-02 (780 CMR 1208.4)
+  minEnvelopeSqft: 330, // minimum efficiency ADU size (Boston ADU Guidebook); team verdict
   minCeilingFt: 7.5, // 7 ft 6 in, MIRO basement tree / Figma
 
   // MIRO T-05: side yard must leave >= 7 ft after the 3 ft setback
