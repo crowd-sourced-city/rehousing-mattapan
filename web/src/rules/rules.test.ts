@@ -21,10 +21,15 @@ describe('lot size bands (Guidebook / Miro Z-22)', () => {
     expect(lotSize(p(59.9))).toBe('medium');
     expect(lotSize(p(60))).toBe('large');
   });
-  it('medium options also appear on large lots (Figma Medium & Larger Lots)', () => {
-    expect(optionsForLot('large').map((o) => o.id)).toEqual(['rear-medium', 'corner', 'side', 'garage', 'backyard', 'front']);
-    expect(optionsForLot('small')).toHaveLength(5);
-    expect(optionsForLot('medium')).toHaveLength(4);
+  it('rear extension is one option, not two (merged Guidebook small and medium designs)', () => {
+    expect(OPTIONS.filter((o) => o.id.startsWith('rear'))).toHaveLength(1);
+    expect(OPTION_BY_ID.rear.guidebookPages).toEqual([55, 87]);
+  });
+  it('every ADU type is tested on every lot size (no size-based limits)', () => {
+    for (const size of ['small', 'medium', 'large'] as const) {
+      expect(optionsForLot(size).map((o) => o.id)).toEqual(OPTIONS.map((o) => o.id));
+    }
+    expect(OPTIONS).toHaveLength(10);
   });
 });
 
@@ -94,7 +99,7 @@ describe('options', () => {
     }
   });
   it('rear extension: too deep → not supported; shorter → possible/closer', () => {
-    const rear = OPTION_BY_ID['rear-medium'];
+    const rear = OPTION_BY_ID.rear;
     const ok = rear.evaluate(p, {}, { depth: '30', storiesWanted: '1', throughway: 'yes' }); // 62 − 30 = 32 ≥ 20
     expect(ok.status).toBe('possible');
     // Without 20 ft side frontage or an interior throughway, fire access needs a closer look.
@@ -106,8 +111,33 @@ describe('options', () => {
     expect(OPTION_BY_ID.split.evaluate(p, {}, { fitsInside: 'yes', selfContained: 'no' }).status).toBe('notsupported');
     expect(OPTION_BY_ID.split.evaluate(p, {}, { fitsInside: 'yes', selfContained: 'yes', entrance: 'own' }).status).toBe('possible');
   });
-  it('front yard always needs a closer look (open question)', () => {
-    expect(OPTION_BY_ID.front.evaluate(p, {}, {}).status).toBe('closer');
+  it('front yard: depth must leave 5 ft open at the lot line (front setback − 5 ft)', () => {
+    const front = OPTION_BY_ID.front;
+    const house = { ...p, frontYard: 20, corner: false };
+    // 20 ft setback → up to 15 ft forward.
+    expect(front.evaluate(house, {}, { depth: '10', obstacles: 'no' }).status).toBe('possible');
+    expect(front.evaluate(house, {}, { depth: '20', obstacles: 'no' }).status).toBe('notsupported');
+    // Depth not chosen yet → info, showing the room available.
+    expect(front.evaluate(house, {}, {}).status).toBe('info');
+    expect(front.evaluate(house, {}, {}).metrics.find((m) => m.label === 'Room to build forward')?.value).toBe('Up to 15 ft');
+    // Front setback of exactly 5 ft leaves no room.
+    expect(front.evaluate({ ...house, frontYard: 5 }, {}, { depth: '5', obstacles: 'no' }).status).toBe('notsupported');
+    // Trees/utilities or a corner lot still need a closer look.
+    expect(front.evaluate(house, {}, { depth: '10', obstacles: 'yes' }).status).toBe('closer');
+    expect(front.evaluate({ ...house, corner: true }, {}, { depth: '10', obstacles: 'no' }).status).toBe('closer');
+  });
+  it('add a floor: the added floor is compared with the existing building height', () => {
+    const floor = OPTION_BY_ID.floor;
+    const twoStory = { ...p, units: 1, stories: 2, houseHeight: 24, livingArea: 2000 };
+    const ok = { confirmStories: 'yes', heightKnown: 'records', bedrooms: '1' };
+    // 2 stories, 24 ft → one floor ≈ 12 ft, after ≈ 36 ft; 600 sq ft home fits the size limit.
+    expect(floor.evaluate(twoStory, {}, ok).status).toBe('possible');
+    // A 3-bedroom home (1,100 sq ft) is over 75% of a 1,000 sq ft principal unit (750 sq ft).
+    expect(floor.evaluate({ ...twoStory, livingArea: 1000 }, {}, { ...ok, bedrooms: '3' }).status).toBe('notsupported');
+    // Height after adding a floor above 40 ft → not supported.
+    expect(floor.evaluate({ ...twoStory, houseHeight: 30 }, {}, ok).status).toBe('notsupported');
+    // Unknown height → info, not a guess.
+    expect(floor.evaluate({ ...twoStory, houseHeight: null }, {}, ok).status).toBe('info');
   });
   it('add a floor on a 3-story house is not supported', () => {
     expect(OPTION_BY_ID.floor.evaluate({ ...p, stories: 3 }, {}, {}).status).toBe('notsupported');
@@ -136,5 +166,33 @@ describe('dataset sanity', () => {
     expect(supported.length).toBeGreaterThan(1500);
     const eligible = supported.filter((p) => siteCheck(p, {}).eligible);
     expect(eligible.length).toBeGreaterThan(1000);
+  });
+});
+
+describe('verdicts: sprinklers alone, rear width, and driveway consistency', () => {
+  it('backyard ADU needing only sprinklers is a closer look, not possible', () => {
+    const p = byAddress('50 Astoria St');
+    const r = OPTION_BY_ID.backyard.evaluate(p, {}, { people: '2', behind: 'yes' });
+    expect(r.reasons.some((x) => x.kind === 'issue')).toBe(true);
+    expect(r.status).toBe('closer');
+  });
+  it('rear addition is as wide as the house (no 24 ft cap)', () => {
+    const p = { ...byAddress('98 Orlando St'), houseWidth: 34 } as Parcel;
+    expect(OPTION_BY_ID.rear.evaluate(p, {}, { depth: '10', storiesWanted: '1' }).plan?.aduWidth).toBe(34);
+  });
+  it('side card and Explore page use the same driveway rule', () => {
+    const p = Object.values(parcels).find((x) => x.sideYardMax != null && x.sideYardMax >= 10 && x.sideYardMax < 17 && !unsupportedReason(x))!;
+    const side = OPTION_BY_ID.side;
+    // Card: needs a driveway answer when the yard works only without one.
+    expect(side.preliminary(p, {}).status).toBe('info');
+    // Explore: unanswered driveway asks; answering it gives the matching result.
+    expect(side.evaluate(p, {}, {}).status).toBe('info');
+    expect(side.evaluate(p, {}, { driveway: 'no' }).status).not.toBe('info');
+    expect(side.evaluate(p, {}, { driveway: 'yes' }).status).toBe('notsupported');
+  });
+  it('side card says possible only when the yard works even with a driveway', () => {
+    const p = Object.values(parcels).find((x) => x.sideYardMax != null && x.sideYardMax >= 17 && !unsupportedReason(x))!;
+    expect(OPTION_BY_ID.side.preliminary(p, {}).status).toBe('possible');
+    expect(OPTION_BY_ID.side.evaluate(p, {}, {}).status).not.toBe('info');
   });
 });
