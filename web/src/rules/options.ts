@@ -18,8 +18,7 @@ export type OptionId =
   | 'attic'
   | 'floor'
   | 'basement'
-  | 'rear-small'
-  | 'rear-medium'
+  | 'rear'
   | 'corner'
   | 'side'
   | 'garage'
@@ -51,8 +50,8 @@ export interface OptionDef {
   lots: LotSize[];
   blurb: string; // short card description
   lead: string; // Explore page description
-  bedrooms: '0-1' | '1-2' | '2-3'; // Guidebook "Choose your own ADUventure"
-  guidebookPage: number;
+  bedrooms: '0-1' | '1-2' | '1-3' | '2-3'; // Guidebook "Choose your own ADUventure"; '1-3' fits any preference
+  guidebookPages: number[]; // Guidebook designs this option follows
   questions: Question[];
   professionalChecks: string[];
   preliminary: (p: Parcel, a: PropertyAnswers) => Preliminary;
@@ -185,7 +184,7 @@ const split: OptionDef = {
   blurb: 'Create a separate home inside the building you already have.',
   lead: 'Create a separate home inside the building you already have — for example on one floor — without building outward.',
   bedrooms: '0-1',
-  guidebookPage: 41,
+  guidebookPages: [41],
   questions: [
     {
       id: 'fitsInside',
@@ -409,7 +408,7 @@ function interiorSpaceOption(kind: 'attic' | 'basement'): OptionDef {
       ? 'Turn attic space into a separate home — if there’s enough room to stand, a safe way in and out, and the right fire protection.'
       : 'Turn basement space into a separate home. Ceiling height, a safe way out and water or flood risk matter most.',
     bedrooms: '1-2',
-    guidebookPage: isAttic ? 47 : 61,
+    guidebookPages: [isAttic ? 47 : 61],
     questions,
     professionalChecks: isAttic
       ? ['Whether the headroom meets building code', 'Whether stairs and exits meet code', 'How far the ADU entrance really is from the street']
@@ -601,7 +600,7 @@ const floor: OptionDef = {
   blurb: 'Build a new home on top of your existing building.',
   lead: 'Build a new home on top of your existing building, if there is room under the height limits and the structure can carry it.',
   bedrooms: '2-3',
-  guidebookPage: 67,
+  guidebookPages: [67],
   questions: [
     {
       id: 'confirmStories',
@@ -715,194 +714,191 @@ const floor: OptionDef = {
   },
 };
 
-function rearExtension(id: 'rear-small' | 'rear-medium'): OptionDef {
-  const small = id === 'rear-small';
-  return {
-    id,
-    name: small ? 'Extend Into the Rear Yard' : 'Extend Towards the Backyard',
-    type: 'Attached ADU',
-    lots: small ? ['small'] : ['medium', 'large'],
-    blurb: 'Add a new home onto the back of your house.',
-    lead: 'Add a new home onto the back of your house. How much backyard you have — and how much must stay open — matters most.',
-    bedrooms: small ? '1-2' : '2-3',
-    guidebookPage: small ? 55 : 87,
-    questions: [
-      {
-        id: 'depth',
-        group: 'Your plans',
-        text: 'How far into the backyard would you want to extend?',
-        help: 'Measured from your back wall. The plan updates as you choose.',
-        choices: [
-          { value: '10', label: '10 ft' },
-          { value: '15', label: '15 ft' },
-          { value: '20', label: '20 ft' },
-          { value: '25', label: '25 ft' },
-          { value: '30', label: '30 ft' },
-          UNSURE,
-        ],
-        why: 'At least 20 ft of backyard must stay open behind the addition.',
-      },
-      {
-        id: 'storiesWanted',
-        group: 'Your plans',
-        text: 'Would you want the addition to be one story or two?',
-        choices: [{ value: '1', label: 'One story' }, { value: '2', label: 'Two stories' }, UNSURE],
-        why: 'The addition can’t be taller than your house, and its floor space counts toward the size limit.',
-      },
-      {
-        id: 'throughway',
-        group: 'Your plans',
-        text: 'Could the new home connect to the main house through an indoor hallway or door?',
-        help: 'For example, a shared hall from your front door.',
-        choices: YN,
-        why: 'If there isn’t 20 ft of open space beside your house, firefighters would reach a rear home through the main house.',
-      },
-    ],
-    professionalChecks: ['Firefighter access to the new home’s entrance', 'Side yards and unpaved ground (needs a survey)', 'The exact depth of your backyard'],
-    preliminary: (p, a) => {
-      if (unitsAllowsAdu(p, a) === false) return { status: 'notsupported', text: 'Your lot already has the most homes allowed.' };
-      const room = (p.rearYard ?? 0) - RULES.minRearYardFt;
-      if (room <= 0) return { status: 'notsupported', text: `About ${ft(p.rearYard)} of backyard — no room beyond the 20 ft that must stay open.` };
-      if (p.envelopeFitsAttached === false) return { status: 'notsupported', text: 'After the required yards, there isn’t room for a 330 sq ft addition.' };
-      return { status: 'possible', text: `About ${ft(p.rearYard)} of backyard — more than the 20 ft that must stay open.` };
+const rearExtension: OptionDef = {
+  id: 'rear',
+  name: 'Extend Into the Rear Yard',
+  type: 'Attached ADU',
+  lots: ['small', 'medium', 'large'],
+  blurb: 'Add a new home onto the back of your house.',
+  lead: 'Add a new home onto the back of your house. How much backyard you have — and how much must stay open — matters most.',
+  bedrooms: '1-3',
+  guidebookPages: [55, 87],
+  questions: [
+    {
+      id: 'depth',
+      group: 'Your plans',
+      text: 'How far into the backyard would you want to extend?',
+      help: 'Measured from your back wall. The plan updates as you choose.',
+      choices: [
+        { value: '10', label: '10 ft' },
+        { value: '15', label: '15 ft' },
+        { value: '20', label: '20 ft' },
+        { value: '25', label: '25 ft' },
+        { value: '30', label: '30 ft' },
+        UNSURE,
+      ],
+      why: 'At least 20 ft of backyard must stay open behind the addition.',
     },
-    known: (p, a) => [
-      { label: 'Backyard depth', value: `About ${ft(p.rearYard)}`, note: 'Estimated from building footprints' },
-      { label: 'Rear yard to keep open', value: `${RULES.minRearYardFt} ft`, note: 'Article 60' },
-      { label: 'Your home', value: `${sq(p.livingArea)} · ${storiesLabel(effectiveStories(p, a))}`, note: 'Assessor records' },
-      { label: 'Corner lot?', value: p.corner ? 'Yes' : 'No', note: 'Parcel map' },
-    ],
-    evaluate: (p, a, o) => {
-      const b = builder();
-      const rear = p.rearYard ?? 0;
-      const room = rear - RULES.minRearYardFt;
-      const depth = o.depth && o.depth !== 'unsure' ? Number(o.depth) : null;
-      // The addition is as wide as the house (no separate cap). 24 ft is only a fallback when width is unknown.
-      const width = p.houseWidth ?? 24;
-      const plan: PlanSpec = {
-        ...basePlan(p, 'rear'),
-        aduWidth: width,
-        aduDepth: depth ?? undefined,
-        requiredRear: RULES.minRearYardFt,
-        conflict: depth != null && rear - depth < RULES.minRearYardFt,
-        caption: depth == null ? 'Choose a depth to see how much backyard would be left.' : 'The new home (pink) extends from the back of the house.',
-      };
-      const max = attachedMax(p, a);
-      b.trace.push({ rule: 'Backyard deeper than the 20 ft that must stay open', result: room > 0 ? 'pass' : 'fail', detail: `About ${ft(rear)} of backyard.`, source: 'Estimated from parcel and building footprints' });
-      if (room <= 0) {
-        return {
-          status: 'notsupported',
-          summary: `Your backyard is about ${ft(rear)} deep — not more than the 20 ft that must stay open — so there’s no room for a rear extension.`,
-          factor: 'Rear yard: 20 ft must stay open.',
-          metrics: [{ label: 'Backyard', value: `About ${ft(rear)}`, note: '20 ft must stay open' }],
-          reasons: [{ kind: 'notsupported', title: 'No room behind the house', body: 'Compare options that stay inside your home.' }],
-          nextSteps: ['Get a survey to confirm how deep your backyard really is.', 'Compare other options.'],
-          trace: b.trace,
-          plan,
-        };
-      }
-      if (depth == null) {
-        return {
-          status: 'info',
-          summary: 'We need a rough idea of how far you’d extend before we can assess this option.',
-          factor: 'Extension depth.',
-          metrics: [
-            { label: 'Backyard', value: `About ${ft(rear)}`, note: 'Estimated from maps' },
-            { label: 'Most you could extend', value: `About ${ft(room)}`, note: `${ft(rear)} minus 20 ft` },
-            { label: 'Largest ADU', value: sq(max), note: 'Smaller of 75% of your home or 1,250 sq ft' },
-          ],
-          reasons: [{ kind: 'missing', title: 'Extension depth', body: 'Try a few depths to see how much backyard would be left.' }],
-          nextSteps: ['Try a few sizes with the depth selector.', 'A designer can help you work out how much space you need.'],
-          trace: b.trace,
-          plan,
-        };
-      }
-      const left = rear - depth;
-      const storiesN = o.storiesWanted === '2' ? 2 : 1;
-      const gsf = depth * width * storiesN;
-      const newCoverage = p.lotArea ? ((p.totalFootprint ?? 0) + depth * width) / p.lotArea * 100 : null;
-      const cap = coverageCap(p.lotArea ?? 0);
-      b.metrics.push(
-        { label: 'Backyard left', value: `About ${ft(left)}`, note: '20 ft must stay open' },
-        { label: 'Lot coverage after', value: newCoverage == null ? '—' : `${Math.round(newCoverage)}%`, note: `Limit ${cap}%, assuming a ${width} ft wide addition` },
-        { label: 'Largest ADU', value: sq(max), note: 'Smaller of 75% of your home or 1,250 sq ft' },
-      );
-      b.trace.push({ rule: 'Leaves at least 20 ft of rear yard', result: left >= RULES.minRearYardFt ? 'pass' : 'fail', detail: `${ft(rear)} − ${depth} ft = ${ft(left)}`, source: 'Article 60 Table 6' });
-      if (left < RULES.minRearYardFt) {
-        return {
-          status: 'notsupported',
-          summary: `As proposed, a ${depth} ft extension would leave about ${ft(left)} of backyard. The rule requires at least 20 ft, so this design isn’t supported as proposed.`,
-          factor: `Rear yard: 20 ft must stay open; your design leaves about ${ft(left)}.`,
-          metrics: b.metrics,
-          reasons: [
-            { kind: 'notsupported', title: 'Enters the required rear yard', body: `Try a depth of ${Math.floor(room)} ft or less.` },
-          ],
-          nextSteps: [`Try a depth of ${Math.floor(room)} ft or less.`, 'Get a survey to confirm how deep your backyard really is.', 'Want to know why the rule exists? Open “What is a rear setback?” below.'],
-          trace: b.trace,
-          plan,
-        };
-      }
-      b.reasons.push({ kind: 'supports', title: 'Enough backyard', body: `About ${ft(left)} would stay open (estimated from maps); the rule requires 20 ft.` });
-      b.trace.push({ rule: `Lot coverage after ≤ ${cap}%`, result: newCoverage != null && newCoverage <= cap ? 'pass' : 'fail', detail: `About ${Math.round(newCoverage ?? 0)}%.`, source: 'Building footprints + your design' });
-      if (newCoverage != null && newCoverage > cap) {
-        return {
-          status: 'notsupported',
-          summary: `A ${depth} ft extension would bring lot coverage to about ${Math.round(newCoverage)}%, above the ${cap}% limit.`,
-          factor: `Lot coverage: limit ${cap}%.`,
-          metrics: b.metrics,
-          reasons: [...b.reasons, { kind: 'notsupported', title: 'Too much lot coverage', body: 'Try a shorter or narrower extension, or a second story instead.' }],
-          nextSteps: ['Try a smaller footprint or a two-story addition.', 'Compare other options.'],
-          trace: b.trace,
-          plan,
-        };
-      }
-      b.reasons.push({ kind: 'supports', title: 'Lot coverage', body: `About ${Math.round(newCoverage ?? 0)}% after — under the ${cap}% limit.` });
-      b.trace.push({ rule: `Floor area ≤ ${sq(max)}`, result: gsf <= (max ?? Infinity) ? 'pass' : 'fail', detail: `About ${sq(gsf)} (${depth} × ${width} ft × ${storiesN}).`, source: 'Article 2 ADU definition' });
-      if (max != null && gsf > max) {
-        b.reasons.push({ kind: 'issue', title: 'Larger than the size limit', body: `About ${sq(gsf)} is more than the ${sq(max)} allowed. A smaller addition would fit.` });
-      } else b.reasons.push({ kind: 'supports', title: 'Size', body: `About ${sq(gsf)} — within the ${sq(max)} limit.` });
-      if (storiesN === 2 && (effectiveStories(p, a) ?? 2) < 2) {
-        b.reasons.push({ kind: 'issue', title: 'Taller than your house', body: 'An addition can be no taller than the main house.' });
-      }
-      // Fire: rear ADU is behind the house.
-      const widerSide = p.sideYardMax;
-      const frontage20 = widerSide == null ? null : widerSide >= RULES.fireFrontageFt;
-      const doorFt = (p.fireTravel ?? (p.frontYard ?? 0) + (p.houseDepth ?? 0)) + 1;
-      const fire = fireAccess({
-        doorFt,
-        farWallFt: doorFt + depth,
-        behind: true,
-        frontage20,
-        sprinklered: a.sprinklered === 'yes' ? true : a.sprinklered === 'no' ? false : null,
-        detached: false,
-        interiorThroughway: o.throughway === 'yes',
-      });
-      b.trace.push(...fire.trace);
-      if (fire.outcome === 'ok' || fire.outcome === 'interior') b.reasons.push({ kind: 'supports', title: fire.headline, body: fire.detail });
-      else b.reasons.push({ kind: fire.outcome === 'unknown' ? 'missing' : 'issue', title: fire.headline, body: fire.detail });
-      buildingCodeReason(p, a, b);
-      b.reasons.push({ kind: 'confirm', title: 'Side yards and unpaved ground', body: 'At least 3 ft side yards and 15% unpaved ground. A survey will confirm.' });
-      const sizeIssue = max != null && gsf > max;
-      const fireIssue = fire.outcome === 'fail' || fire.outcome === 'sprinkler';
-      const status = sizeIssue || fireIssue || b.reasons.some((r) => r.kind === 'issue') ? 'closer' : 'possible';
+    {
+      id: 'storiesWanted',
+      group: 'Your plans',
+      text: 'Would you want the addition to be one story or two?',
+      choices: [{ value: '1', label: 'One story' }, { value: '2', label: 'Two stories' }, UNSURE],
+      why: 'The addition can’t be taller than your house, and its floor space counts toward the size limit.',
+    },
+    {
+      id: 'throughway',
+      group: 'Your plans',
+      text: 'Could the new home connect to the main house through an indoor hallway or door?',
+      help: 'For example, a shared hall from your front door.',
+      choices: YN,
+      why: 'If there isn’t 20 ft of open space beside your house, firefighters would reach a rear home through the main house.',
+    },
+  ],
+  professionalChecks: ['Firefighter access to the new home’s entrance', 'Side yards and unpaved ground (needs a survey)', 'The exact depth of your backyard'],
+  preliminary: (p, a) => {
+    if (unitsAllowsAdu(p, a) === false) return { status: 'notsupported', text: 'Your lot already has the most homes allowed.' };
+    const room = (p.rearYard ?? 0) - RULES.minRearYardFt;
+    if (room <= 0) return { status: 'notsupported', text: `About ${ft(p.rearYard)} of backyard — no room beyond the 20 ft that must stay open.` };
+    if (p.envelopeFitsAttached === false) return { status: 'notsupported', text: 'After the required yards, there isn’t room for a 330 sq ft addition.' };
+    return { status: 'possible', text: `About ${ft(p.rearYard)} of backyard — more than the 20 ft that must stay open.` };
+  },
+  known: (p, a) => [
+    { label: 'Backyard depth', value: `About ${ft(p.rearYard)}`, note: 'Estimated from building footprints' },
+    { label: 'Rear yard to keep open', value: `${RULES.minRearYardFt} ft`, note: 'Article 60' },
+    { label: 'Your home', value: `${sq(p.livingArea)} · ${storiesLabel(effectiveStories(p, a))}`, note: 'Assessor records' },
+    { label: 'Corner lot?', value: p.corner ? 'Yes' : 'No', note: 'Parcel map' },
+  ],
+  evaluate: (p, a, o) => {
+    const b = builder();
+    const rear = p.rearYard ?? 0;
+    const room = rear - RULES.minRearYardFt;
+    const depth = o.depth && o.depth !== 'unsure' ? Number(o.depth) : null;
+    // The addition is as wide as the house (no separate cap). 24 ft is only a fallback when width is unknown.
+    const width = p.houseWidth ?? 24;
+    const plan: PlanSpec = {
+      ...basePlan(p, 'rear'),
+      aduWidth: width,
+      aduDepth: depth ?? undefined,
+      requiredRear: RULES.minRearYardFt,
+      conflict: depth != null && rear - depth < RULES.minRearYardFt,
+      caption: depth == null ? 'Choose a depth to see how much backyard would be left.' : 'The new home (pink) extends from the back of the house.',
+    };
+    const max = attachedMax(p, a);
+    b.trace.push({ rule: 'Backyard deeper than the 20 ft that must stay open', result: room > 0 ? 'pass' : 'fail', detail: `About ${ft(rear)} of backyard.`, source: 'Estimated from parcel and building footprints' });
+    if (room <= 0) {
       return {
-        status,
-        summary:
-          status === 'possible'
-            ? `A ${depth} ft extension appears to meet the checks we can run: backyard depth, lot coverage and size. Side yards, structure and building code haven’t been checked — this isn’t permission to build.`
-            : fire.outcome === 'fail'
-              ? `The size works, but on this lot firefighters would usually reach a rear home through the main house. Without an indoor connection, the standard fire-access requirement may not be met.`
-              : `A ${depth} ft extension fits the backyard, but ${b.reasons.find((r) => r.kind === 'issue')?.title.toLowerCase() ?? 'something'} needs a closer look.`,
-        factor: status === 'possible' ? `About ${ft(left)} of backyard would stay open (estimated from maps); the rule requires 20 ft.` : (b.reasons.find((r) => r.kind === 'issue')?.title ?? ''),
-        metrics: b.metrics,
-        reasons: b.reasons,
-        nextSteps: ['Get a plot plan or survey of your lot.', 'Ask a design professional to sketch the addition, including firefighter access.', 'Bring your summary to that conversation.'],
+        status: 'notsupported',
+        summary: `Your backyard is about ${ft(rear)} deep — not more than the 20 ft that must stay open — so there’s no room for a rear extension.`,
+        factor: 'Rear yard: 20 ft must stay open.',
+        metrics: [{ label: 'Backyard', value: `About ${ft(rear)}`, note: '20 ft must stay open' }],
+        reasons: [{ kind: 'notsupported', title: 'No room behind the house', body: 'Compare options that stay inside your home.' }],
+        nextSteps: ['Get a survey to confirm how deep your backyard really is.', 'Compare other options.'],
         trace: b.trace,
         plan,
       };
-    },
-  };
-}
+    }
+    if (depth == null) {
+      return {
+        status: 'info',
+        summary: 'We need a rough idea of how far you’d extend before we can assess this option.',
+        factor: 'Extension depth.',
+        metrics: [
+          { label: 'Backyard', value: `About ${ft(rear)}`, note: 'Estimated from maps' },
+          { label: 'Most you could extend', value: `About ${ft(room)}`, note: `${ft(rear)} minus 20 ft` },
+          { label: 'Largest ADU', value: sq(max), note: 'Smaller of 75% of your home or 1,250 sq ft' },
+        ],
+        reasons: [{ kind: 'missing', title: 'Extension depth', body: 'Try a few depths to see how much backyard would be left.' }],
+        nextSteps: ['Try a few sizes with the depth selector.', 'A designer can help you work out how much space you need.'],
+        trace: b.trace,
+        plan,
+      };
+    }
+    const left = rear - depth;
+    const storiesN = o.storiesWanted === '2' ? 2 : 1;
+    const gsf = depth * width * storiesN;
+    const newCoverage = p.lotArea ? ((p.totalFootprint ?? 0) + depth * width) / p.lotArea * 100 : null;
+    const cap = coverageCap(p.lotArea ?? 0);
+    b.metrics.push(
+      { label: 'Backyard left', value: `About ${ft(left)}`, note: '20 ft must stay open' },
+      { label: 'Lot coverage after', value: newCoverage == null ? '—' : `${Math.round(newCoverage)}%`, note: `Limit ${cap}%, assuming a ${width} ft wide addition` },
+      { label: 'Largest ADU', value: sq(max), note: 'Smaller of 75% of your home or 1,250 sq ft' },
+    );
+    b.trace.push({ rule: 'Leaves at least 20 ft of rear yard', result: left >= RULES.minRearYardFt ? 'pass' : 'fail', detail: `${ft(rear)} − ${depth} ft = ${ft(left)}`, source: 'Article 60 Table 6' });
+    if (left < RULES.minRearYardFt) {
+      return {
+        status: 'notsupported',
+        summary: `As proposed, a ${depth} ft extension would leave about ${ft(left)} of backyard. The rule requires at least 20 ft, so this design isn’t supported as proposed.`,
+        factor: `Rear yard: 20 ft must stay open; your design leaves about ${ft(left)}.`,
+        metrics: b.metrics,
+        reasons: [
+          { kind: 'notsupported', title: 'Enters the required rear yard', body: `Try a depth of ${Math.floor(room)} ft or less.` },
+        ],
+        nextSteps: [`Try a depth of ${Math.floor(room)} ft or less.`, 'Get a survey to confirm how deep your backyard really is.', 'Want to know why the rule exists? Open “What is a rear setback?” below.'],
+        trace: b.trace,
+        plan,
+      };
+    }
+    b.reasons.push({ kind: 'supports', title: 'Enough backyard', body: `About ${ft(left)} would stay open (estimated from maps); the rule requires 20 ft.` });
+    b.trace.push({ rule: `Lot coverage after ≤ ${cap}%`, result: newCoverage != null && newCoverage <= cap ? 'pass' : 'fail', detail: `About ${Math.round(newCoverage ?? 0)}%.`, source: 'Building footprints + your design' });
+    if (newCoverage != null && newCoverage > cap) {
+      return {
+        status: 'notsupported',
+        summary: `A ${depth} ft extension would bring lot coverage to about ${Math.round(newCoverage)}%, above the ${cap}% limit.`,
+        factor: `Lot coverage: limit ${cap}%.`,
+        metrics: b.metrics,
+        reasons: [...b.reasons, { kind: 'notsupported', title: 'Too much lot coverage', body: 'Try a shorter or narrower extension, or a second story instead.' }],
+        nextSteps: ['Try a smaller footprint or a two-story addition.', 'Compare other options.'],
+        trace: b.trace,
+        plan,
+      };
+    }
+    b.reasons.push({ kind: 'supports', title: 'Lot coverage', body: `About ${Math.round(newCoverage ?? 0)}% after — under the ${cap}% limit.` });
+    b.trace.push({ rule: `Floor area ≤ ${sq(max)}`, result: gsf <= (max ?? Infinity) ? 'pass' : 'fail', detail: `About ${sq(gsf)} (${depth} × ${width} ft × ${storiesN}).`, source: 'Article 2 ADU definition' });
+    if (max != null && gsf > max) {
+      b.reasons.push({ kind: 'issue', title: 'Larger than the size limit', body: `About ${sq(gsf)} is more than the ${sq(max)} allowed. A smaller addition would fit.` });
+    } else b.reasons.push({ kind: 'supports', title: 'Size', body: `About ${sq(gsf)} — within the ${sq(max)} limit.` });
+    if (storiesN === 2 && (effectiveStories(p, a) ?? 2) < 2) {
+      b.reasons.push({ kind: 'issue', title: 'Taller than your house', body: 'An addition can be no taller than the main house.' });
+    }
+    // Fire: rear ADU is behind the house.
+    const widerSide = p.sideYardMax;
+    const frontage20 = widerSide == null ? null : widerSide >= RULES.fireFrontageFt;
+    const doorFt = (p.fireTravel ?? (p.frontYard ?? 0) + (p.houseDepth ?? 0)) + 1;
+    const fire = fireAccess({
+      doorFt,
+      farWallFt: doorFt + depth,
+      behind: true,
+      frontage20,
+      sprinklered: a.sprinklered === 'yes' ? true : a.sprinklered === 'no' ? false : null,
+      detached: false,
+      interiorThroughway: o.throughway === 'yes',
+    });
+    b.trace.push(...fire.trace);
+    if (fire.outcome === 'ok' || fire.outcome === 'interior') b.reasons.push({ kind: 'supports', title: fire.headline, body: fire.detail });
+    else b.reasons.push({ kind: fire.outcome === 'unknown' ? 'missing' : 'issue', title: fire.headline, body: fire.detail });
+    buildingCodeReason(p, a, b);
+    b.reasons.push({ kind: 'confirm', title: 'Side yards and unpaved ground', body: 'At least 3 ft side yards and 15% unpaved ground. A survey will confirm.' });
+    const sizeIssue = max != null && gsf > max;
+    const fireIssue = fire.outcome === 'fail' || fire.outcome === 'sprinkler';
+    const status = sizeIssue || fireIssue || b.reasons.some((r) => r.kind === 'issue') ? 'closer' : 'possible';
+    return {
+      status,
+      summary:
+        status === 'possible'
+          ? `A ${depth} ft extension appears to meet the checks we can run: backyard depth, lot coverage and size. Side yards, structure and building code haven’t been checked — this isn’t permission to build.`
+          : fire.outcome === 'fail'
+            ? `The size works, but on this lot firefighters would usually reach a rear home through the main house. Without an indoor connection, the standard fire-access requirement may not be met.`
+            : `A ${depth} ft extension fits the backyard, but ${b.reasons.find((r) => r.kind === 'issue')?.title.toLowerCase() ?? 'something'} needs a closer look.`,
+      factor: status === 'possible' ? `About ${ft(left)} of backyard would stay open (estimated from maps); the rule requires 20 ft.` : (b.reasons.find((r) => r.kind === 'issue')?.title ?? ''),
+      metrics: b.metrics,
+      reasons: b.reasons,
+      nextSteps: ['Get a plot plan or survey of your lot.', 'Ask a design professional to sketch the addition, including firefighter access.', 'Bring your summary to that conversation.'],
+      trace: b.trace,
+      plan,
+    };
+  },
+};
 
 const corner: OptionDef = {
   id: 'corner',
@@ -912,7 +908,7 @@ const corner: OptionDef = {
   blurb: 'Add a new home on the street-facing side of a corner property.',
   lead: 'Add a new home on the street-facing side of a corner property. This option applies only where your lot touches two streets.',
   bedrooms: '1-2',
-  guidebookPage: 103,
+  guidebookPages: [103],
   questions: [
     BEDROOMS_Q,
     {
@@ -992,7 +988,7 @@ const sideOpt: OptionDef = {
   blurb: 'Add a new home onto the side of your house.',
   lead: 'Add a new home onto the side of your house. How wide your side yard is — and how much must stay open — decides how big it can be.',
   bedrooms: '1-2',
-  guidebookPage: 95,
+  guidebookPages: [95],
   questions: [
     BEDROOMS_Q,
     {
@@ -1140,7 +1136,7 @@ const garage: OptionDef = {
   blurb: 'Turn an existing garage into a separate home.',
   lead: 'Turn an existing garage into a separate home. Where the garage sits on your lot decides which fire-safety rules apply.',
   bedrooms: '1-2',
-  guidebookPage: 79,
+  guidebookPages: [79],
   questions: [
     {
       id: 'hasGarage',
@@ -1282,7 +1278,7 @@ const backyard: OptionDef = {
   blurb: 'Build a separate small home behind your house.',
   lead: 'Build a separate small home behind your house. We check three things in turn: whether there’s enough land, whether there’s a workable spot, and what else applies.',
   bedrooms: '2-3',
-  guidebookPage: 121,
+  guidebookPages: [121],
   questions: [
     {
       id: 'people',
@@ -1430,7 +1426,7 @@ const front: OptionDef = {
   blurb: 'Add a new home onto the front of your house.',
   lead: 'Add a new home onto the front of your house. Front-yard rules, the street-facing entrance and utilities all need a professional review.',
   bedrooms: '1-2',
-  guidebookPage: 115,
+  guidebookPages: [115],
   questions: [
     BEDROOMS_Q,
     {
@@ -1486,8 +1482,7 @@ export const OPTIONS: OptionDef[] = [
   interiorSpaceOption('attic'),
   floor,
   interiorSpaceOption('basement'),
-  rearExtension('rear-small'),
-  rearExtension('rear-medium'),
+  rearExtension,
   corner,
   sideOpt,
   garage,
@@ -1508,6 +1503,7 @@ export function optionsForLot(_size: LotSize): OptionDef[] {
 /** Bedroom preference re-sorts options (see OPEN_QUESTIONS.md). */
 export function bedroomMatch(o: OptionDef, pref: '1-2' | '2-3' | undefined): number {
   if (!pref) return 0;
+  if (o.bedrooms === '1-3') return 0; // a design that fits both preferences
   if (pref === '1-2') return o.bedrooms === '2-3' ? 1 : 0;
   return o.bedrooms === '2-3' ? 0 : 1;
 }

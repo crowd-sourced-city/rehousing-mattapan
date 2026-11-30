@@ -75,11 +75,10 @@ Of the 2,254 supported parcels, 1,586 pass and 668 fail.
 
 - Lot size is set by **street-facing width** (`lot_frontage_ft`): small < 40 ft, medium 40–60 ft, large ≥ 60 ft,
   per the Guidebook (p. 33) and Miro Z-22. This is strict width bands only, which is an open question.
-- Options shown:
-  - **Small lots:** Split, Attic, Add a Floor, Basement, Extend Into the Rear Yard.
-  - **Medium lots:** Extend Towards the Backyard, Attach on a Corner Lot, Attach on the Side, Adapt Your Garage.
-  - **Large lots:** the four medium options plus Build in Your Backyard and Attach in Your Front Yard (as in the
-    Figma "Medium & Larger Lots" prototype).
+- **Every option is checked on every lot.** Lot width no longer hides any option. The Guidebook's suggested lot size is
+  kept as metadata only. Options: Split, Attic, Add a Floor, Basement, Extend Into the Rear Yard (one card, covering the
+  Guidebook's small-lot and medium-lot rear designs, pp. 55 and 87), Attach on a Corner Lot (only where the lot touches two
+  streets), Attach on the Side, Adapt Your Garage, Build in Your Backyard, Attach in Your Front Yard.
 - Options that can't apply to this lot are collapsed into a hidden **"Show N options not available here"** section.
   Examples are Corner on a non-corner lot, and Garage with no garage on record when the user said there isn't one.
 

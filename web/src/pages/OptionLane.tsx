@@ -66,7 +66,7 @@ function Explore({ o, p, property }: { o: OptionDef; p: Parcel; property: Proper
             <Expandable title="What is this option?">
               <p>{o.lead}</p>
               <p>
-                It’s based on the “{o.name}” design in Boston’s ADU Guidebook (p. {o.guidebookPage}), usually suited to {o.bedrooms === '0-1' ? 'a studio or one bedroom' : o.bedrooms === '1-2' ? 'one or two bedrooms' : 'two or three bedrooms'}.
+                It’s based on the “{o.name}” design in Boston’s ADU Guidebook ({o.guidebookPages.length > 1 ? 'pp.' : 'p.'} {o.guidebookPages.join(' and ')}), usually suited to {o.bedrooms === '0-1' ? 'a studio or one bedroom' : o.bedrooms === '1-2' ? 'one or two bedrooms' : o.bedrooms === '1-3' ? 'a studio to three bedrooms' : 'two or three bedrooms'}.
               </p>
             </Expandable>
           </div>
@@ -387,7 +387,7 @@ function Summary({ o, p, answers, property }: { o: OptionDef; p: Parcel; answers
           <div>
             <div className="eyebrow">Official resources</div>
             <ul className="serif">
-              <li>Boston ADU Guidebook — {o.name} (p. {o.guidebookPage}).</li>
+              <li>Boston ADU Guidebook — {o.name} ({o.guidebookPages.length > 1 ? 'pp.' : 'p.'} {o.guidebookPages.join(' and ')}).</li>
               <li>Questions: ADU@boston.gov · ADU Design Workshop, first Thursday of each month.</li>
             </ul>
           </div>

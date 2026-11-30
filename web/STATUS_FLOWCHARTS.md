@@ -121,7 +121,7 @@ flowchart TD
 
 ## 2. Attached ADU (built onto the house)
 
-Options: **Add Another Floor**, **Extend Into the Rear Yard** (small lot), **Extend Towards the Backyard** (medium/large), **Attach on a Corner Lot**, **Attach on the Side**, **Attach in Your Front Yard**.
+Options: **Add Another Floor**, **Extend Into the Rear Yard** (one option for every lot size), **Attach on a Corner Lot**, **Attach on the Side**, **Attach in Your Front Yard**.
 
 ```mermaid
 flowchart TD
@@ -142,7 +142,7 @@ flowchart TD
     F3 -- "No, or not sure" --> FI(["More information needed"]):::info
     F3 -- "Yes" --> FC(["Closer look needed: always, addition-height rule unresolved"]):::closer
 
-    WHICH --> REAR["Rear extension: small or medium lot"]
+    WHICH --> REAR["Rear extension (one option, all lot sizes)"]
     REAR --> R1{"Backyard deeper than 20 ft?"}
     R1 -- "No" --> RN1(["Not supported: no room"]):::ns
     R1 -- "Yes" --> R2{"Extension depth chosen?"}

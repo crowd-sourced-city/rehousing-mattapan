@@ -20,11 +20,11 @@ test('full flow: find → details → options → questions → result', async (
   await answerAll(page);
   await page.locator('.btn.primary').last().click();
   await expect(page).toHaveURL(/#\/options/);
-  await expect(page.getByRole('heading', { name: 'Extend Towards the Backyard' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Extend Into the Rear Yard' })).toBeVisible();
   // Non-corner lot: the corner option is not offered at all.
   await expect(page.getByText('Attach on a Corner Lot')).toHaveCount(0);
 
-  await page.goto('#/option/rear-medium');
+  await page.goto('#/option/rear');
   await page.locator('.btn.primary').first().click();
   await expect(page).toHaveURL(/questions/);
   await answerAll(page);
@@ -42,7 +42,7 @@ test('full flow: find → details → options → questions → result', async (
 test('every option for a large lot with a garage gives a result', async ({ page }) => {
   const errors = watchErrors(page);
   await pickAddress(page, '507 Norfolk St');
-  for (const id of ['rear-medium', 'side', 'corner', 'garage', 'backyard', 'front']) {
+  for (const id of ['rear', 'side', 'corner', 'garage', 'backyard', 'front']) {
     await page.goto(`#/option/${id}/result`);
     await expect(page.locator('.badge').first(), id).toBeVisible();
   }
