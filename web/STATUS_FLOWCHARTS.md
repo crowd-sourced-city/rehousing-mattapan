@@ -136,11 +136,19 @@ flowchart TD
     WHICH --> FLOOR["Add Another Floor"]
     FLOOR --> F1{"Stories + 1 above 3.5?"}
     F1 -- "Yes" --> FN1(["Not supported: story limit"]):::ns
-    F1 -- "No" --> F2{"Height after new floor above 40 ft?"}
-    F2 -- "Yes" --> FN2(["Not supported: height limit"]):::ns
-    F2 -- "No" --> F3{"Stories and height confirmed by you?"}
-    F3 -- "No, or not sure" --> FI(["More information needed"]):::info
-    F3 -- "Yes" --> FC(["Closer look needed: always, addition-height rule unresolved"]):::closer
+    F1 -- "No" --> F2{"Height known?"}
+    F2 -- "No" --> FI0(["More information needed: height"]):::info
+    F2 -- "Yes" --> F3{"Height after new floor above 40 ft?"}
+    F3 -- "Yes" --> FN2(["Not supported: height limit"]):::ns
+    F3 -- "No" --> F4{"Added floor taller than the existing building?"}
+    F4 -- "Yes" --> FN3(["Not supported: addition taller than the house"]):::ns
+    F4 -- "No" --> F5{"New home over the size limit?<br/>Limit: 1,250 sq ft or 75% of principal unit"}
+    F5 -- "Yes" --> FN4(["Not supported: size over limit"]):::ns
+    F5 -- "No, or bedrooms not chosen" --> F6{"Stories and height confirmed by you?"}
+    F6 -- "No, or not sure" --> FI(["More information needed"]):::info
+    F6 -- "Yes" --> F7{"Bedrooms chosen?"}
+    F7 -- "No" --> FI1(["More information needed: bedrooms"]):::info
+    F7 -- "Yes" --> FP(["Looks possible: engineer still confirms structure"]):::possible
 
     WHICH --> REAR["Rear extension (one option, all lot sizes)"]
     REAR --> R1{"Backyard deeper than 20 ft?"}
@@ -172,12 +180,20 @@ flowchart TD
     S2 -- "No" --> SP(["Looks possible"]):::possible
 
     WHICH --> FRONT["Attach in Your Front Yard"]
-    FRONT --> FRC(["Closer look needed: always, not calculated (Figma)"]):::closer
+    FRONT --> FR1{"Front setback above 5 ft?"}
+    FR1 -- "No" --> FRN1(["Not supported: no room in front yard"]):::ns
+    FR1 -- "Yes" --> FR2{"How far forward chosen?"}
+    FR2 -- "Not answered or not sure" --> FRI(["More information needed: depth"]):::info
+    FR2 -- "Chosen" --> FR3{"Depth more than front setback minus 5 ft?"}
+    FR3 -- "Yes" --> FRN2(["Not supported: enters front setback"]):::ns
+    FR3 -- "No" --> FR4{"Corner lot, or trees or utilities not ruled out?"}
+    FR4 -- "Yes" --> FRC(["Closer look needed"]):::closer
+    FR4 -- "No" --> FRP(["Looks possible"]):::possible
 ```
 
 Notes:
 
-- The **Add Another Floor** and **Attach in Your Front Yard** branches are the ones that always end at *Closer look needed*. Add Another Floor can reach *Not supported* but never *Looks possible*: its last step is hard-coded.
+- **Add Another Floor** and **Attach in Your Front Yard** follow the Miro calculations. Front yard room is front setback − 5 ft. A floor is *Looks possible* once the story, height, added-floor height, and size checks pass and the height and bedrooms are confirmed. Its structure is always an engineer's next step, not a tool check.
 - **Driveway:** city data has no driveway field, so it is only known from the user. The card and the Explore page use the same rule: a side yard that needs a driveway answer shows *More information needed* until the user answers. An unanswered driveway is otherwise treated as present (10 ft kept open), the conservative case.
 
 ---
