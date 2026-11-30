@@ -763,7 +763,7 @@ function rearExtension(id: 'rear-small' | 'rear-medium'): OptionDef {
       if (unitsAllowsAdu(p, a) === false) return { status: 'notsupported', text: 'Your lot already has the most homes allowed.' };
       const room = (p.rearYard ?? 0) - RULES.minRearYardFt;
       if (room <= 0) return { status: 'notsupported', text: `About ${ft(p.rearYard)} of backyard — no room beyond the 20 ft that must stay open.` };
-      if (p.envelopeFitsAttached === false) return { status: 'notsupported', text: 'After the required yards, there isn’t room for a 220 sq ft addition.' };
+      if (p.envelopeFitsAttached === false) return { status: 'notsupported', text: 'After the required yards, there isn’t room for a 330 sq ft addition.' };
       return { status: 'possible', text: `About ${ft(p.rearYard)} of backyard — more than the 20 ft that must stay open.` };
     },
     known: (p, a) => [
@@ -777,7 +777,8 @@ function rearExtension(id: 'rear-small' | 'rear-medium'): OptionDef {
       const rear = p.rearYard ?? 0;
       const room = rear - RULES.minRearYardFt;
       const depth = o.depth && o.depth !== 'unsure' ? Number(o.depth) : null;
-      const width = Math.min(p.houseWidth ?? 24, 24);
+      // The addition is as wide as the house (no separate cap). 24 ft is only a fallback when width is unknown.
+      const width = p.houseWidth ?? 24;
       const plan: PlanSpec = {
         ...basePlan(p, 'rear'),
         aduWidth: width,
@@ -1014,10 +1015,16 @@ const sideOpt: OptionDef = {
     if (unitsAllowsAdu(p, a) === false) return { status: 'notsupported', text: 'Your lot already has the most homes allowed.' };
     const w = p.sideYardMax;
     if (w == null) return { status: 'info', text: 'We couldn’t measure your side yards.' };
-    const fit = w - RULES.minSideYardFt;
-    if (fit < RULES.minSideAdditionWidthFt)
-      return { status: 'notsupported', text: `Your wider side yard is about ${ft(w)}. At least ${RULES.minSideAdditionWidthFt + RULES.minSideYardFt} ft is needed.` };
-    return { status: 'possible', text: `One side yard is about ${ft(w)} wide. At least ${RULES.minSideAdditionWidthFt + RULES.minSideYardFt} ft is needed.` };
+    // Same rule as the Explore page: a driveway is not in city data, so the card only says
+    // "possible" when the side yard works even with a driveway.
+    const fitsWithDriveway = w - RULES.drivewaySideYardFt >= RULES.minSideAdditionWidthFt;
+    const fitsWithoutDriveway = w - RULES.minSideYardFt >= RULES.minSideAdditionWidthFt;
+    if (fitsWithDriveway) return { status: 'possible', text: `One side yard is about ${ft(w)} wide, enough for an addition even with a driveway on that side.` };
+    if (fitsWithoutDriveway) return { status: 'info', text: `One side yard is about ${ft(w)} wide. Whether there’s a driveway on that side decides whether there’s room, so we need to ask.` };
+    return {
+      status: 'notsupported',
+      text: `Your wider side yard is about ${ft(w)}. At least ${RULES.minSideAdditionWidthFt + RULES.minSideYardFt} ft is needed, or ${RULES.minSideAdditionWidthFt + RULES.drivewaySideYardFt} ft with a driveway.`,
+    };
   },
   known: (p, a) => [
     { label: 'Wider side yard', value: ft(p.sideYardMax), note: 'Estimated from building footprints' },
@@ -1034,7 +1041,24 @@ const sideOpt: OptionDef = {
           ? 'left'
           : 'right';
     const yardW = (pick === 'left' ? p.sideLeft : p.sideRight) ?? p.sideYardMax ?? 0;
-    const keep = o.driveway === 'yes' ? RULES.drivewaySideYardFt : RULES.minSideYardFt;
+    const driveway = o.driveway === 'yes' ? true : o.driveway === 'no' ? false : null;
+    // Unanswered driveway: if the side yard only works without one, ask before judging.
+    const fitsWithDriveway = yardW - RULES.drivewaySideYardFt >= RULES.minSideAdditionWidthFt;
+    const fitsWithoutDriveway = yardW - RULES.minSideYardFt >= RULES.minSideAdditionWidthFt;
+    if (driveway == null && fitsWithoutDriveway && !fitsWithDriveway) {
+      return {
+        status: 'info',
+        summary: `The ${pick} side yard is about ${ft(yardW)} wide. Whether there’s a driveway on that side decides whether an addition fits, so we need that answer.`,
+        factor: 'Driveway on this side: it keeps 10 ft of side yard open.',
+        metrics: [{ label: 'Side yard', value: `About ${ft(yardW)}`, note: 'Estimated from building footprints' }],
+        reasons: [{ kind: 'missing', title: 'Driveway on this side', body: 'Answer the driveway question to see the result.' }],
+        nextSteps: ['Answer whether there is a driveway on that side.'],
+        trace: [{ rule: 'Driveway on this side', result: 'unknown', detail: 'Not answered.', source: 'Your answer' }],
+        plan: { ...basePlan(p, 'side'), aduSide: pick },
+      };
+    }
+    // Unanswered (and it fits with a driveway) is treated as having one: the conservative case.
+    const keep = driveway === false ? RULES.minSideYardFt : RULES.drivewaySideYardFt;
     const addW = yardW - keep;
     const depth = Math.max(0, (p.houseDepth ?? 30) - 5);
     const plan: PlanSpec = {
@@ -1054,7 +1078,7 @@ const sideOpt: OptionDef = {
       rule: `Side yard leaves ≥ ${RULES.minSideAdditionWidthFt} ft after ${keep} ft stays open`,
       result: addW >= RULES.minSideAdditionWidthFt ? 'pass' : 'fail',
       detail: `${pick === 'left' ? 'Left' : 'Right'} side yard about ${ft(yardW)}.`,
-      source: o.driveway === 'yes' ? 'Sec. 60-33.5 (driveway) · building footprints' : 'MIRO T-05 · building footprints',
+      source: driveway === false ? 'MIRO T-05 · building footprints' : 'Sec. 60-33.5 (driveway) · building footprints',
     });
     if (addW < RULES.minSideAdditionWidthFt) {
       return {
@@ -1077,7 +1101,7 @@ const sideOpt: OptionDef = {
     const want = sqftForBedrooms(o.bedrooms);
     if (want && max && want > max) b.reasons.push({ kind: 'issue', title: 'Size', body: `About ${sq(want)} for ${o.bedrooms} bedrooms is more than the ${sq(max)} limit.` });
     else if (want) b.reasons.push({ kind: 'supports', title: 'Size', body: `About ${sq(want)} for ${o.bedrooms === '0' ? 'a studio' : `${o.bedrooms} bedroom${o.bedrooms === '1' ? '' : 's'}`} fits the ${sq(max)} limit${want > footprint ? ' over two stories' : ''}.` });
-    if (p.envelopeFitsAttached === false) b.reasons.push({ kind: 'issue', title: 'Buildable area', body: 'After the required yards, our map estimate found no spot for a 220 sq ft addition.' });
+    if (p.envelopeFitsAttached === false) b.reasons.push({ kind: 'issue', title: 'Buildable area', body: 'After the required yards, our map estimate found no spot for a 330 sq ft addition.' });
     const fire = fireAccess({
       doorFt: (p.frontYard ?? 0) + 5,
       farWallFt: (p.frontYard ?? 0) + 5 + depth,
@@ -1337,7 +1361,7 @@ const backyard: OptionDef = {
     if (want && want > max) b.reasons.push({ kind: 'issue', title: 'Size and height', body: `About ${sq(want)} is more than the ${sq(max)} limit for a detached ADU.` });
     else if (want) b.reasons.push({ kind: 'supports', title: 'Size and height', body: `${sq(want)} is under the ${sq(max)} limit for a detached ADU.` });
     // Step 2: spot
-    b.trace.push({ rule: 'A 220 sq ft spot fits after yards and spacing', result: p.envelopeFitsDetached ? 'pass' : p.envelopeFitsDetached === false ? 'fail' : 'unknown', detail: `Largest square spot about ${ft(p.detachedMaxSquare)} on a side.`, source: 'Parcel and building footprints (estimate)' });
+    b.trace.push({ rule: 'A 330 sq ft spot fits after yards and spacing', result: p.envelopeFitsDetached ? 'pass' : p.envelopeFitsDetached === false ? 'fail' : 'unknown', detail: `Largest square spot about ${ft(p.detachedMaxSquare)} on a side.`, source: 'Parcel and building footprints (estimate)' });
     if (p.envelopeFitsDetached === false) {
       return {
         status: 'notsupported',
@@ -1379,11 +1403,12 @@ const backyard: OptionDef = {
       };
     }
     const issues = b.reasons.filter((r) => r.kind === 'issue');
+    // Sprinklers alone are a closer-look item too: firefighter access behind the house is discretionary.
     const sprOnly = issues.length === 1 && fire.outcome === 'sprinkler';
     return {
-      status: issues.length ? (sprOnly ? 'possible' : 'closer') : 'possible',
+      status: issues.length ? 'closer' : 'possible',
       summary: sprOnly
-        ? `A backyard ADU of about ${sq(want)} appears to fit your lot. Where we’ve placed it, the ADU would need sprinklers — moving it closer to the street could avoid them.`
+        ? `A backyard ADU of about ${sq(want)} appears to fit your lot, but where we’ve placed it the ADU would need sprinklers and a firefighter path. Moving it closer to the street could avoid them. A closer look is needed.`
         : issues.length
           ? `A backyard ADU may fit, but ${issues[0].title.toLowerCase()} needs a closer look.`
           : `A backyard ADU of about ${sq(want)} appears to fit your lot, close enough to the street that sprinklers likely aren’t needed.`,
@@ -1472,8 +1497,12 @@ export const OPTIONS: OptionDef[] = [
 
 export const OPTION_BY_ID = Object.fromEntries(OPTIONS.map((o) => [o.id, o])) as Record<OptionId, OptionDef>;
 
-export function optionsForLot(size: LotSize): OptionDef[] {
-  return OPTIONS.filter((o) => o.lots.includes(size));
+/**
+ * Every ADU type is tested on every lot. Lot width no longer hides options:
+ * `lots` records the Guidebook's suggested lot size, not a rule.
+ */
+export function optionsForLot(_size: LotSize): OptionDef[] {
+  return OPTIONS;
 }
 
 /** Bedroom preference re-sorts options (see OPEN_QUESTIONS.md). */

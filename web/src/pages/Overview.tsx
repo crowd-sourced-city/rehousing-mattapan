@@ -46,10 +46,8 @@ function OverviewInner({ p }: { p: Parcel }) {
   const unavailable = opts.filter((x) => x.pre.status === 'unavailable' || x.pre.status === 'notsupported');
   const order = { possible: 0, closer: 1, info: 2, notsupported: 3, unavailable: 4 };
   available.sort((a, b) => bedroomMatch(a.o, s.bedroomsPref) - bedroomMatch(b.o, s.bedroomsPref) || order[a.pre.status] - order[b.pre.status]);
-  const groups = size === 'small' ? [{ title: 'Options on smaller lots', sub: 'Use the space you have, or build up or back.', ids: null as null | string[] }] : [
-    { title: 'Options on medium lots', sub: 'Add onto your house, or reuse a building you already have.', ids: ['rear-medium', 'corner', 'side', 'garage'] },
-    ...(size === 'large' ? [{ title: 'More options on larger lots', sub: 'With more land, a separate building or a front addition may also fit.', ids: ['backyard', 'front'] }] : []),
-  ];
+  // Every option is checked on every lot; lot width doesn't hide any of them.
+  const groups = [{ title: 'Your options', ids: null as null | string[] }];
 
   return (
     <>
@@ -114,10 +112,7 @@ function OverviewInner({ p }: { p: Parcel }) {
           if (!items.length) return null;
           return (
             <section key={g.title} className="stack" style={{ ['--gap' as string]: '14px' }}>
-              <div>
-                <h2>{g.title}</h2>
-                <p className="serif muted">{g.sub}</p>
-              </div>
+              <h2>{g.title}</h2>
               <div className="grid-cards">
                 {items.map(({ o, pre }) => (
                   <OptionCard key={o.id} o={o} p={p} status={pre.status} text={pre.text} />
