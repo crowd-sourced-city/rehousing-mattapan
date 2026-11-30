@@ -1,37 +1,35 @@
 """
-Build the cleaned parcel table from the group 2 metrics and the group 3 layers.
+Build the cleaned parcel table from the group 2 metrics, the group 3 layers, and
+the pipeline's geometry layers.
 
 Inputs (joined on MAP_PAR_ID):
   - group 2 metrics:   mattapan_residential_parcel_metrics_<date>.gpkg
-                       (from calculate_mattapan_parcel_fields_v2.py, run on the
-                       pipeline's yard and edge outputs)
+                       (from calculate_mattapan_parcel_fields_v2.py)
   - group 3 working:   mattapan_group3_working.gpkg, layer parcels_zoning_join
                        (flags, zoning_description, max_building_height_ft, and
                        the group 3 coverage values used for Squares + Streets)
   - zoning join:       mattapan_parcels_zoning_join.gpkg, layer parcels_zoning_join
                        (zoning attributes: Zoning_Sub, Front_Setb, and others)
   - zoning polygons:   zoning_mattapan.geojson (defines the parcels kept)
+  - parcel source:     parcels_2025_mattapan.geojson (address and use codes)
+  - pipeline layers:   parcel_fields, yard_lines and primary_building_lines
+                       (from main.py, in outputs/)
 
-What this step does:
-  1. Keeps only parcels whose representative point lies inside a zoning polygon.
-  2. Joins the group 3 and zoning fields.
-  3. Drops duplicated area columns (checked to be identical first) and the
-     constant max_height_ft in favour of max_building_height_ft.
-  4. Rebuilds max_coverage_pct by zoning district: the Article 60 lot-size rule
-     for R1/R2, the group 3 values for Squares + Streets (S0-S4), and null
-     elsewhere. Recomputes available coverage from it.
-  5. Fills attic and basement area from the primary footprint only where the
-     footprint is over 330 sq ft (the metrics script's rule).
-  6. Adds zoning_code and ST_NAME_KEY.
+Stages, in the order they run:
+  1. Select parcels inside the zoning polygons.
+  2. Join the group 3, zoning, pipeline geometry, address and condo fields.
+  3. Clean columns: drop duplicates and unused columns.
+  4. Zoning: zoning code, schema zoning names, coverage limits.
+  5. Building-derived fields: attic and basement area.
+  6. Derived dimensions: lot width and fire travel distance.
 
 Run from the repository root:
 
-    python -m src.step07_fix_combined_parcels --google-drive
+    python -m src.step07_fix_combined_parcels --google-drive --out PATH
     python -m src.step07_fix_combined_parcels --metrics PATH --group3 PATH \\
-        --zoning-join PATH --zoning PATH --out PATH
+        --zoning-join PATH --zoning PATH --parcels-raw PATH --out PATH
 
-The output goes to a new file (default: outputs/combined_parcels_clean.gpkg).
-The inputs are never modified.
+The input files are never modified.
 """
 
 from __future__ import annotations
@@ -47,12 +45,24 @@ from shapely.validation import make_valid
 
 from src.step01_connect_to_drive import find_google_drive
 
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
 PARCEL_ID = "MAP_PAR_ID"
+PROJECT_CRS = 2249
 METRICS_LAYER = "residential_parcel_metrics"
 GROUP3_LAYER = "parcels_zoning_join"
 ZONING_JOIN_LAYER = "parcels_zoning_join"
 OUTPUT_LAYER = "combined_parcels"
 METRICS_FILENAME = "mattapan_residential_parcel_metrics_2026-11-12.gpkg"
+
+# Pipeline layers, in the repository's outputs folder.
+OUTPUT_DIR = Path("outputs")
+DEFAULT_PARCEL_FIELDS = OUTPUT_DIR / "parcel_fields.geojson"
+DEFAULT_YARD_LINES = OUTPUT_DIR / "yard_lines.geojson"
+DEFAULT_BUILDING_LINES = OUTPUT_DIR / "primary_building_lines.geojson"
 
 # Group 3 fields to bring in. group3 max_coverage_pct is renamed because the
 # metrics file already has a max_coverage_pct (the lot-size rule for all parcels).
@@ -72,6 +82,7 @@ GROUP3_FIELDS = [
 ]
 GROUP3_COVERAGE_RENAME = {"max_coverage_pct": "group3_max_coverage_pct"}
 
+# Raw zoning fields to bring in from the zoning join.
 ZONING_FIELDS = [
     "Zoning_Sub",
     "Subdistric",
@@ -84,6 +95,17 @@ ZONING_FIELDS = [
     "Side_Setba",
     "Rear_Setba",
 ]
+
+# Schema names for the raw zoning fields.
+SCHEMA_ZONING_RENAME = {
+    "Unique_Cod": "zoning_id",
+    "Zoning_Sub": "zoning",
+    "Front_Setb": "min_front_setback_ft",
+    "Rear_Setba": "min_rear_setback_ft",
+    "Side_Setba": "min_side_setback_ft",
+    "Max_FAR": "max_far",
+}
+RAW_ZONING_COLUMNS_TO_DROP = ["Subdistric", "Article", "Map_Number", "Max_Height", "Subdistr_1"]
 
 # Coverage limits by lot size for the Greater Mattapan R1/R2 districts
 # (Article 60): 60% under 5,000 sq ft, 50% at or above.
@@ -98,8 +120,19 @@ SQUARES_AND_STREETS = {"S0", "S1", "S2", "S3", "S4"}
 # The metrics script records attic and basement area only above this footprint.
 ATTIC_MIN_FOOTPRINT_SQFT = 330
 
+# Use codes that indicate a condominium (schema: property_is_condominium).
+CONDO_USE_CODES = {"CC", "CD", "CM", "CP"}
+
+# Pattern that pulls the zone code out of zoning_description, e.g. "(R2, Article 60)".
 ZONE_PATTERN = r"\((?P<code>[A-Z0-9-]+),\s*Article\s*\d+\)"
 
+# Columns from the sources that the final table does not keep.
+UNUSED_COLUMNS = ["Index", "primary_bldg_land_use"]
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
 
 def default_paths(drive_root: Path) -> dict[str, Path]:
     data = Path(drive_root) / "11_458_ProjectFolder_2026" / "Data"
@@ -108,6 +141,7 @@ def default_paths(drive_root: Path) -> dict[str, Path]:
         "group3": data / "group3_WIP" / "Outputs" / "mattapan_group3_working.gpkg",
         "zoning_join": data / "group3_WIP" / "Outputs" / "mattapan_parcels_zoning_join.gpkg",
         "zoning": data / "processed files" / "zoning_mattapan.geojson",
+        "parcels_raw": data / "processed files" / "parcels_2025_mattapan.geojson",
     }
 
 
@@ -115,6 +149,49 @@ def _check_unique(frame: pd.DataFrame, name: str) -> None:
     if not frame[PARCEL_ID].is_unique:
         raise ValueError(f"{name}: {PARCEL_ID} is not unique")
 
+
+def _assert_same(first: pd.Series, second: pd.Series, name: str, atol: float = 1e-6) -> None:
+    both_null = first.isna() & second.isna()
+    equal = np.isclose(first, second, atol=atol) | both_null
+    if not equal.all():
+        raise ValueError(f"{name}: differs from parcel_area_sqft in {int((~equal).sum())} rows")
+
+
+def _text(series: pd.Series) -> pd.Series:
+    """Parcel source fields use empty strings for missing values; treat them as null."""
+    cleaned = series.astype("string").str.strip()
+    return cleaned.mask(cleaned.eq(""))
+
+
+def _wkt_2249(geometries: gpd.GeoSeries) -> pd.Series:
+    """Geometry as WKT in the project CRS (EPSG:2249)."""
+    return pd.Series(geometries.to_crs(PROJECT_CRS).to_wkt().to_numpy(), index=geometries.index)
+
+
+def yard_gap_report(parcels: gpd.GeoDataFrame) -> pd.DataFrame:
+    """Split the yard-null parcels by cause, for review."""
+    no_yard = parcels["front_yard_distance_ft"].isna()
+    has_building = parcels["count_blds"].fillna(0) > 0
+    rows = [
+        ("no yard, no buildings", int((no_yard & ~has_building).sum())),
+        ("no yard, has buildings (no front edge or not rectangular)",
+         int((no_yard & has_building).sum())),
+        ("yard present", int((~no_yard).sum())),
+    ]
+    return pd.DataFrame(rows, columns=["cause", "parcels"])
+
+
+def check_result(parcels: gpd.GeoDataFrame) -> None:
+    if not parcels[PARCEL_ID].is_unique:
+        raise AssertionError("MAP_PAR_ID is not unique")
+    leftovers = [c for c in parcels.columns if c.endswith(("_x", "_y"))]
+    if leftovers:
+        raise AssertionError(f"Merge suffix columns remain: {leftovers}")
+
+
+# ---------------------------------------------------------------------------
+# Stage 1: select parcels
+# ---------------------------------------------------------------------------
 
 def filter_to_zoning(
     parcels: gpd.GeoDataFrame,
@@ -129,6 +206,10 @@ def filter_to_zoning(
     inside = parcels.geometry.representative_point().within(zoning_area)
     return parcels.loc[inside].copy()
 
+
+# ---------------------------------------------------------------------------
+# Stage 2: join sources
+# ---------------------------------------------------------------------------
 
 def join_group3_and_zoning(
     metrics: gpd.GeoDataFrame,
@@ -167,15 +248,115 @@ def check_joins_complete(parcels: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     return parcels.drop(columns="group3_join")
 
 
-def _assert_same(first: pd.Series, second: pd.Series, name: str, atol: float = 1e-6):
-    both_null = first.isna() & second.isna()
-    equal = np.isclose(first, second, atol=atol) | both_null
-    if not equal.all():
-        raise ValueError(f"{name}: differs from parcel_area_sqft in {int((~equal).sum())} rows")
+def join_parcel_fields(
+    parcels: gpd.GeoDataFrame,
+    parcel_fields_path: Path,
+    yard_lines_path: Path,
+    building_lines_path: Path,
+) -> gpd.GeoDataFrame:
+    """
+    Join the geometry fields written by the pipeline. Lines and the centroid are
+    stored as WKT in EPSG:2249; centroid lat/lon are WGS84.
+    """
+    points = gpd.read_file(parcel_fields_path)
+    _check_unique(points, "parcel fields")
+    fields = pd.DataFrame({
+        "MAP_PAR_ID": points["MAP_PAR_ID"].astype(str).to_numpy(),
+        "geometry_props_centroid": _wkt_2249(points.geometry).to_numpy(),
+        "geometry_props_centroid_lat": points["geometry_props_centroid_lat"].to_numpy(),
+        "geometry_props_centroid_lon": points["geometry_props_centroid_lon"].to_numpy(),
+        "lot_depth_ft": points["lot_depth_ft"].to_numpy(),
+        "lot_frontage_ft": points["lot_frontage_ft"].to_numpy(),
+        "lot_dimension_method": points["lot_dimension_method"].to_numpy(),
+    })
 
+    yards = gpd.read_file(yard_lines_path)
+    yards["MAP_PAR_ID"] = yards["MAP_PAR_ID"].astype(str)
+    yards["wkt"] = _wkt_2249(yards.geometry).to_numpy()
+    yard_wide = yards.pivot(index="MAP_PAR_ID", columns="yard", values="wkt")
+    yard_wide = pd.DataFrame({
+        "geometry_front_yard_dist_line": yard_wide.get("front"),
+        "geometry_rear_yard_dist_line": yard_wide.get("rear"),
+    }).reset_index()
+
+    building = gpd.read_file(building_lines_path)
+    building["MAP_PAR_ID"] = building["MAP_PAR_ID"].astype(str)
+    building["wkt"] = _wkt_2249(building.geometry).to_numpy()
+    building_wide = building.pivot(index="MAP_PAR_ID", columns="dimension", values="wkt")
+    building_wide = pd.DataFrame({
+        "geometry_blds_depth_line": building_wide.get("depth"),
+        "geometry_blds_width_line": building_wide.get("width"),
+    }).reset_index()
+
+    parcels = parcels.copy()
+    parcels["MAP_PAR_ID"] = parcels["MAP_PAR_ID"].astype(str)
+    joined = parcels.merge(fields, on="MAP_PAR_ID", how="left", validate="one_to_one",
+                           indicator="fields_join")
+    unmatched = joined["fields_join"].ne("both")
+    if unmatched.any():
+        raise ValueError(f"{int(unmatched.sum())} parcels have no parcel-field record")
+    joined = joined.drop(columns="fields_join")
+    joined = joined.merge(yard_wide, on="MAP_PAR_ID", how="left", validate="one_to_one")
+    joined = joined.merge(building_wide, on="MAP_PAR_ID", how="left", validate="one_to_one")
+    return joined
+
+
+def add_address_fields(parcels: gpd.GeoDataFrame, parcels_raw: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """
+    Address fields from the parcel source (schema: address, saddno, saddstr, scity).
+    saddno combines ST_NUM and ST_NUM2 as "NUM-NUM2" when both exist.
+    """
+    raw = pd.DataFrame({
+        "MAP_PAR_ID": parcels_raw["MAP_PAR_ID"].astype(str).to_numpy(),
+        "num": _text(parcels_raw["ST_NUM"]).to_numpy(),
+        "num2": _text(parcels_raw["ST_NUM2"]).to_numpy(),
+        "name": _text(parcels_raw["ST_NAME"]).to_numpy(),
+        "unit": _text(parcels_raw["UNIT_NUM"]).to_numpy(),
+    })
+    raw["saddno"] = [
+        (f"{n}-{n2}" if pd.notna(n) and pd.notna(n2) else n if pd.notna(n) else None)
+        for n, n2 in zip(raw["num"], raw["num2"])
+    ]
+    raw["address"] = [
+        " ".join(part for part in [no, name, (f"UNIT {unit}" if pd.notna(unit) else None)]
+                 if part is not None and pd.notna(part))
+        or None
+        for no, name, unit in zip(raw["saddno"], raw["name"], raw["unit"])
+    ]
+    raw["saddstr"] = raw["name"]
+    raw["scity"] = "Boston"  # schema note: all parcels should read Boston
+    fields = raw[["MAP_PAR_ID", "address", "saddno", "saddstr", "scity"]]
+    parcels = parcels.copy()
+    parcels["MAP_PAR_ID"] = parcels["MAP_PAR_ID"].astype(str)
+    return parcels.merge(fields, on="MAP_PAR_ID", how="left", validate="one_to_one")
+
+
+def add_condo_candidate(parcels: gpd.GeoDataFrame, parcels_raw: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """
+    property_is_condominium, as a candidate from the parcel use code (LU in
+    CONDO_USE_CODES). The schema asks for this to be confirmed with the user.
+    """
+    use_codes = pd.Series(
+        _text(parcels_raw["LU"]).to_numpy(),
+        index=parcels_raw["MAP_PAR_ID"].astype(str).to_numpy(),
+    )
+    is_condo = use_codes.isin(CONDO_USE_CODES)
+    parcels = parcels.copy()
+    # Parcels with no source record are not condominiums.
+    condo = parcels["MAP_PAR_ID"].astype(str).map(is_condo).fillna(False)
+    parcels["property_is_condominium"] = condo.astype(bool)
+    return parcels
+
+
+# ---------------------------------------------------------------------------
+# Stage 3: clean columns
+# ---------------------------------------------------------------------------
 
 def drop_duplicate_columns(parcels: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
-    """Keep one lot-area column. Both copies are checked to agree first."""
+    """
+    Keep one lot-area column (lot_area_sqft) and drop the constant height column.
+    The duplicate copies are checked to agree first.
+    """
     parcels = parcels.copy()
     # parcel_area is the cleaned-parcel copy; lot_area_gis_sf is rounded to 0.1 sq ft.
     _assert_same(parcels["parcel_area"], parcels["parcel_area_sqft"], "parcel_area")
@@ -190,11 +371,29 @@ def drop_duplicate_columns(parcels: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     return parcels.drop(columns=["max_height_ft"])
 
 
+def drop_unused_columns(parcels: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    return parcels.drop(columns=[c for c in UNUSED_COLUMNS if c in parcels.columns])
+
+
+# ---------------------------------------------------------------------------
+# Stage 4: zoning
+# ---------------------------------------------------------------------------
+
 def add_zoning_code(parcels: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     parcels = parcels.copy()
     parcels["zoning_code"] = parcels["zoning_description"].str.extract(
         ZONE_PATTERN
     )["code"]
+    return parcels
+
+
+def add_schema_zoning(parcels: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """Rename the raw zoning fields to schema names and drop the rest."""
+    parcels = parcels.rename(columns=SCHEMA_ZONING_RENAME)
+    parcels = parcels.drop(columns=[c for c in RAW_ZONING_COLUMNS_TO_DROP if c in parcels.columns])
+    # No source in the data for the number of floors; the schema says it may be
+    # hard-coded per zone from the code. Left empty until that table exists.
+    parcels["max_total_floors"] = np.nan
     return parcels
 
 
@@ -233,12 +432,12 @@ def rebuild_coverage(parcels: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     parcels["extra_lot_coverage_area_sqft"] = (
         area * parcels["available_coverage_pct"] / 100
     )
-    parcels["flag_over_max_coverage"] = pd.array(
-        np.where(maximum.notna(), parcels["coverage_pct"] > maximum, pd.NA),
-        dtype="boolean",
-    )
     return parcels
 
+
+# ---------------------------------------------------------------------------
+# Stage 5: building-derived fields
+# ---------------------------------------------------------------------------
 
 def fill_attic_basement(parcels: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     """
@@ -254,60 +453,74 @@ def fill_attic_basement(parcels: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     return parcels
 
 
-def yard_gap_report(parcels: gpd.GeoDataFrame) -> pd.DataFrame:
-    """Split the yard-null parcels by cause, for review."""
-    no_yard = parcels["front_yard_distance_ft"].isna()
-    has_building = parcels["count_blds"].fillna(0) > 0
-    rows = [
-        ("no yard, no buildings", int((no_yard & ~has_building).sum())),
-        ("no yard, has buildings (no front edge or not rectangular)",
-         int((no_yard & has_building).sum())),
-        ("yard present", int((~no_yard).sum())),
-    ]
-    return pd.DataFrame(rows, columns=["cause", "parcels"])
+# ---------------------------------------------------------------------------
+# Stage 6: derived dimensions
+# ---------------------------------------------------------------------------
 
-
-def add_street_key(parcels: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+def add_derived_dimensions(parcels: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
+    """
+    lot_width_ft: lot area divided by lot depth (schema).
+    fire_travel_dist_ft: front yard distance plus the primary building's depth,
+    the length along the front-to-back direction (schema).
+    """
     parcels = parcels.copy()
-    parcels["ST_NAME_KEY"] = (
-        parcels["ST_NAME"].fillna("").str.upper().str.strip()
+    parcels["lot_width_ft"] = parcels["lot_area_sqft"] / parcels["lot_depth_ft"]
+    parcels["fire_travel_dist_ft"] = (
+        parcels["front_yard_distance_ft"] + parcels["primary_bldg_depth_ft"]
     )
     return parcels
 
 
-def check_result(parcels: gpd.GeoDataFrame) -> None:
-    if not parcels[PARCEL_ID].is_unique:
-        raise AssertionError("MAP_PAR_ID is not unique")
-    leftovers = [c for c in parcels.columns if c.endswith(("_x", "_y"))]
-    if leftovers:
-        raise AssertionError(f"Merge suffix columns remain: {leftovers}")
-
+# ---------------------------------------------------------------------------
+# Build and write
+# ---------------------------------------------------------------------------
 
 def build_clean_parcels(
     metrics_path: Path,
     group3_path: Path,
     zoning_join_path: Path,
     zoning_path: Path,
+    parcels_raw_path: Path,
+    parcel_fields_path: Path,
+    yard_lines_path: Path,
+    building_lines_path: Path,
 ) -> gpd.GeoDataFrame:
     metrics = gpd.read_file(metrics_path, layer=METRICS_LAYER)
     group3 = gpd.read_file(group3_path, layer=GROUP3_LAYER).drop(columns="geometry")
     zoning_join = gpd.read_file(zoning_join_path, layer=ZONING_JOIN_LAYER).drop(columns="geometry")
     zoning = gpd.read_file(zoning_path)
+    parcels_raw = gpd.read_file(parcels_raw_path).drop(columns="geometry")
     print(f"Read {len(metrics)} parcels from {metrics_path.name}")
 
+    # Stage 1
     parcels = filter_to_zoning(metrics, zoning)
     print(
         f"Kept {len(parcels)} parcels inside the zoning polygons; "
         f"dropped {len(metrics) - len(parcels)}"
     )
 
+    # Stage 2
     parcels = join_group3_and_zoning(parcels, group3, zoning_join)
     parcels = check_joins_complete(parcels)
+    parcels = join_parcel_fields(parcels, parcel_fields_path, yard_lines_path, building_lines_path)
+    parcels = add_address_fields(parcels, parcels_raw)
+    parcels = add_condo_candidate(parcels, parcels_raw)
+
+    # Stage 3
     parcels = drop_duplicate_columns(parcels)
+    parcels = drop_unused_columns(parcels)
+
+    # Stage 4
     parcels = add_zoning_code(parcels)
+    parcels = add_schema_zoning(parcels)
     parcels = rebuild_coverage(parcels)
+
+    # Stage 5
     parcels = fill_attic_basement(parcels)
-    parcels = add_street_key(parcels)
+
+    # Stage 6
+    parcels = add_derived_dimensions(parcels)
+
     check_result(parcels)
     return parcels
 
@@ -317,11 +530,17 @@ def main(
     group3_path: Path,
     zoning_join_path: Path,
     zoning_path: Path,
+    parcels_raw_path: Path,
+    parcel_fields_path: Path,
+    yard_lines_path: Path,
+    building_lines_path: Path,
     output_path: Path,
 ) -> gpd.GeoDataFrame:
     output_path = Path(output_path).expanduser()
     parcels = build_clean_parcels(
-        Path(metrics_path), Path(group3_path), Path(zoning_join_path), Path(zoning_path)
+        Path(metrics_path), Path(group3_path), Path(zoning_join_path), Path(zoning_path),
+        Path(parcels_raw_path), Path(parcel_fields_path),
+        Path(yard_lines_path), Path(building_lines_path),
     )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -346,6 +565,13 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--group3", type=Path, help="Path to mattapan_group3_working.gpkg")
     parser.add_argument("--zoning-join", type=Path, help="Path to mattapan_parcels_zoning_join.gpkg")
     parser.add_argument("--zoning", type=Path, help="Path to zoning_mattapan.geojson")
+    parser.add_argument("--parcels-raw", type=Path, help="Path to parcels_2025_mattapan.geojson")
+    parser.add_argument("--parcel-fields", type=Path, default=DEFAULT_PARCEL_FIELDS,
+                        help="parcel_fields.geojson from main.py (default: outputs/parcel_fields.geojson)")
+    parser.add_argument("--yard-lines", type=Path, default=DEFAULT_YARD_LINES,
+                        help="yard_lines.geojson from main.py (default: outputs/yard_lines.geojson)")
+    parser.add_argument("--building-lines", type=Path, default=DEFAULT_BUILDING_LINES,
+                        help="primary_building_lines.geojson from main.py")
     parser.add_argument("--out", type=Path,
                         default=Path("outputs/combined_parcels_clean.gpkg"),
                         help="Output GeoPackage (default: outputs/combined_parcels_clean.gpkg)")
@@ -360,9 +586,15 @@ if __name__ == "__main__":
         "group3": arguments.group3 or defaults.get("group3"),
         "zoning_join": arguments.zoning_join or defaults.get("zoning_join"),
         "zoning": arguments.zoning or defaults.get("zoning"),
+        "parcels_raw": arguments.parcels_raw or defaults.get("parcels_raw"),
     }
     if any(value is None for value in paths.values()):
         raise SystemExit(
-            "Pass --google-drive, or all of --metrics, --group3, --zoning-join and --zoning."
+            "Pass --google-drive, or all of --metrics, --group3, --zoning-join, "
+            "--zoning and --parcels-raw."
         )
-    main(paths["metrics"], paths["group3"], paths["zoning_join"], paths["zoning"], arguments.out)
+    main(
+        paths["metrics"], paths["group3"], paths["zoning_join"], paths["zoning"],
+        paths["parcels_raw"], arguments.parcel_fields, arguments.yard_lines,
+        arguments.building_lines, arguments.out,
+    )

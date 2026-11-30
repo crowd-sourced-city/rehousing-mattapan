@@ -11,6 +11,9 @@ from src.step04_process_data import (
     create_building_edges,
     decompose_parcel_edges,
     measure_primary_building_distances,
+    parcel_fields,
+    primary_building_lines,
+    yard_lines,
 )
 from src.step05_export_data import export_data
 
@@ -41,12 +44,23 @@ def main(
         parcels_to_process,
     )
 
-    output_paths = export_data(
+    fields = parcel_fields(parcels_to_process, classified_parcel_edges)
+    front_back_yard_lines = yard_lines(yard_distances)
+    building_lines = primary_building_lines(
+        buildings,
+        parcels_to_process,
         classified_parcel_edges,
-        building_edges,
-        yard_distances,
-        output_dir,
     )
+
+    layers = {
+        "parcel_edges": classified_parcel_edges,
+        "building_edges": building_edges,
+        "yard_distances": yard_distances,
+        "parcel_fields": fields,
+        "yard_lines": front_back_yard_lines,
+        "primary_building_lines": building_lines,
+    }
+    output_paths = export_data(layers, output_dir)
     print(
         f"Processed {len(cleaned_parcels)} parcels; "
         f"{len(filtered_parcels)} passed the parcel filter."
@@ -60,6 +74,9 @@ def main(
         "parcel_edges": classified_parcel_edges,
         "building_edges": building_edges,
         "yard_distances": yard_distances,
+        "parcel_fields": fields,
+        "yard_lines": front_back_yard_lines,
+        "primary_building_lines": building_lines,
     }
 
 
