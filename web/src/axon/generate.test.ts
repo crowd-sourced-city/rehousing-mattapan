@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { AxonIndex, type LonLat, type Pt, type SiteBuildingGeo, type SiteParcelGeo } from './generate';
 
 /**
@@ -60,13 +60,17 @@ const TOL_FT = 3; // site geometry is simplified, so exact matches are not expec
 
 describe.skipIf(!REF_DIR || !existsSync(REF_DIR))('axon generator vs reference zip', () => {
   const index = new AxonIndex(parcels, buildings);
-  const refIds = readdirSync(REF_DIR!)
-    .filter((f) => f.endsWith('.json'))
-    .map((f) => f.slice(0, -5))
-    .filter((id) => index.has(id) && parcelsJson[id]?.frontAngle !== undefined);
+  // Read at test time, not collection time, so a skipped run never touches the folder.
+  const refFiles = () => readdirSync(REF_DIR!).filter((f) => f.endsWith('.json'));
+  const refIds: string[] = [];
+  beforeAll(() => {
+    for (const id of refFiles().map((f) => f.slice(0, -5))) {
+      if (index.has(id) && parcelsJson[id]?.frontAngle !== undefined) refIds.push(id);
+    }
+  });
 
   it('covers every reference parcel that the site has', () => {
-    const ref = readdirSync(REF_DIR!).filter((f) => f.endsWith('.json')).length;
+    const ref = refFiles().length;
     expect(refIds.length).toBeGreaterThan(0);
     console.log(`reference parcels: ${ref}, in site with frontAngle: ${refIds.length}`);
   });

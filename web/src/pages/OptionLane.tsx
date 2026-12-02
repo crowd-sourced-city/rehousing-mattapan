@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { RULE_TOPICS, topicsFor } from '../content/rules';
+import { AxonView } from '../components/AxonView';
 import { SitePlan } from '../components/SitePlan';
 import { Badge, Banner, Expandable, Overlay, Preliminary, ProcessBand, QuestionField, Reasons, Steps, Tiles, TraceList, TrackView } from '../components/ui';
 import { useSession } from '../data/session';
@@ -72,8 +73,10 @@ function Explore({ o, p, property }: { o: OptionDef; p: Parcel; property: Proper
             </Expandable>
           </div>
           <figure className="panel" style={{ margin: 0 }}>
-            <SitePlan spec={cardPlan(o, p)} />
-            <figcaption className="plan-caption">Sketch drawn from your lot’s measured size. The new home is shown in pink.</figcaption>
+            <AxonView parcel={p} stories={property.stories} plan={cardPlan(o, p)} />
+            <figcaption className="plan-caption">
+              3D sketch of your lot with the proposed ADU in pink.
+            </figcaption>
           </figure>
         </div>
         <section className="stack" style={{ ['--gap' as string]: '12px' }}>

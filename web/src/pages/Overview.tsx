@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { SitePlan } from '../components/SitePlan';
+import { AxonView } from '../components/AxonView';
 import { Badge, Banner, ProcessBand, TraceList, TrackView } from '../components/ui';
 import { useSession } from '../data/session';
 import { basePlan, bedroomMatch, optionsForLot, type OptionDef } from '../rules/options';
@@ -117,7 +117,7 @@ function OverviewInner({ p }: { p: Parcel }) {
               <h2>{g.title}</h2>
               <div className="grid-cards">
                 {items.map(({ o, pre }) => (
-                  <OptionCard key={o.id} o={o} p={p} status={pre.status} text={pre.text} />
+                  <OptionCard key={o.id} o={o} p={p} stories={s.property.stories} status={pre.status} text={pre.text} />
                 ))}
               </div>
             </section>
@@ -143,7 +143,7 @@ function OverviewInner({ p }: { p: Parcel }) {
             {showUnavail && (
               <div id="unavail" className="grid-cards">
                 {unavailable.map(({ o, pre }) => (
-                  <OptionCard key={o.id} o={o} p={p} status={pre.status === 'notsupported' ? 'unavailable' : pre.status} text={pre.text} dim />
+                  <OptionCard key={o.id} o={o} p={p} stories={s.property.stories} status={pre.status === 'notsupported' ? 'unavailable' : pre.status} text={pre.text} dim />
                 ))}
               </div>
             )}
@@ -163,11 +163,25 @@ function OverviewInner({ p }: { p: Parcel }) {
   );
 }
 
-function OptionCard({ o, p, status, text, dim }: { o: OptionDef; p: Parcel; status: Parameters<typeof Badge>[0]['status']; text: string; dim?: boolean }) {
+function OptionCard({
+  o,
+  p,
+  stories,
+  status,
+  text,
+  dim,
+}: {
+  o: OptionDef;
+  p: Parcel;
+  stories: number | undefined;
+  status: Parameters<typeof Badge>[0]['status'];
+  text: string;
+  dim?: boolean;
+}) {
   return (
     <article className={`card${dim ? ' dim' : ''}`}>
       <div className="plan-wrap">
-        <SitePlan spec={cardPlan(o, p)} compact />
+        <AxonView parcel={p} stories={stories} plan={cardPlan(o, p)} />
       </div>
       <div className="card-body">
         <div className="eyebrow">{o.type}</div>
