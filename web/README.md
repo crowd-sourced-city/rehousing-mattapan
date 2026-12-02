@@ -39,7 +39,7 @@ The `web/` folder holds **two separate pages** that share one Vite/React setup, 
 5. **Option lane: Explore → Questions → Result.** Two or three questions per design give a result with:
 
    - a status and the most important factor
-   - key numbers and a site-plan diagram drawn to the lot's dimensions
+   - key numbers and a site-plan diagram drawn to the lot's dimensions, plus a 3D sketch of the lot with the proposed ADU in pink
    - the reasons behind the result and next steps
    - "How we reached this result": every check, in order, with its source
    - "Understand the rules" explainers
@@ -65,6 +65,8 @@ flowchart LR
     drive[("Team Drive data<br/>combined_parcels · assessor ·<br/>buildings · lot edges · yards · streets")]
     script["scripts/build_data.py<br/>(GeoPandas)"]
     drive --> script
+    axonfields["scripts/add_axon_fields.py<br/>(frontAngle · roofType)"]
+    drive --> axonfields
   end
 
   subgraph static["public/data (in git)"]
@@ -73,17 +75,20 @@ flowchart LR
     geo["parcels / buildings / streets<br/>.geojson (map shapes)"]
   end
   script --> pj & geo
+  axonfields --> pj
 
   subgraph app["Homeowner tool (src/, React + Vite)"]
     direction TB
     pages["pages/<br/>Find · Details · Overview ·<br/>OptionLane · Paying · Rules · …"]
-    comps["components/<br/>ParcelMap (MapLibre) ·<br/>SitePlan (SVG) · ui"]
+    comps["components/<br/>ParcelMap (MapLibre) ·<br/>SitePlan (SVG) · AxonView (3D) · ui"]
+    axon["axon/ (pure TypeScript)<br/>generate · render · adu · load"]
     session["data/session.tsx<br/>selected parcel + answers<br/>(sessionStorage)"]
     rules["rules/ (pure TypeScript)<br/>site · options · fire · finance<br/>constants = every threshold"]
     content["content/rules.tsx<br/>'Understand the rules' text"]
     pages --> comps & session & rules & content
-    comps --> rules
+    comps --> rules & axon
   end
+  geo --> axon
   pj --> session
   geo --> comps
 
@@ -107,6 +112,7 @@ flowchart LR
 | `src/components/`       | `ParcelMap`: MapLibre drawing only our own GeoJSON, with no basemap tiles or API keys. `SitePlan`: an SVG diagram scaled to the lot. `ui`: badges, questions, dropdowns, overlays. `ErrorScreen`: shown instead of a blank page if anything fails, with a **Developer Info** dropdown (error, stack, page, build, browser) and a copy button.                                        |
 | `src/boot.js`           | Inlined into each page's `<head>` at build time. Before the app starts, it catches files that fail to load or early crashes and shows the same error screen in plain HTML. Each page also has a static "Loading…" message until the app replaces it.                                                                                                                                            |
 | `src/telemetry.ts` | Usability telemetry: pages call `track()`. Off unless a PostHog key is set at build time; no cookies, no addresses, replays only via study links. See [TELEMETRY.md](TELEMETRY.md). |
+| `src/axon/`             | The 3D sketch. `generate.ts` builds a lot's model from the site's own geometry (shared by the browser and the tests). `render.ts` draws it as isometric SVG polygons. `adu.ts` places each option's ADU using the plan sketch's rules. `load.ts` fetches the shapes once. `scripts/add_axon_fields.py` adds the `frontAngle` and `roofType` fields to `parcels.json`. See [ASSUMPTIONS.md](ASSUMPTIONS.md#3d-axon-sketch). |
 | `src/data/session.tsx`  | Loads `parcels.json` once and keeps the selected parcel and answers in `sessionStorage` for the tab. Help-paying answers are never saved.                                                                                                                                                                                                                                                      |
 | `src/content/`          | Plain-language "Understand the rules" explainers.                                                                                                                                                                                                                                                                                                                                                  |
 
@@ -147,6 +153,16 @@ The script reads from the shared project Drive's `Data/` folder and takes about 
 `web/public/data/` files, and re-run `npm test`, since the dataset tests run against the real data. Then re-run
 `npm run advocacy:data` so the advocacy page matches.
 
+The 3D sketch needs two more fields per parcel (`frontAngle`, `roofType`). They come from inputs that aren't in the
+repo (`outputs/parcel_edges.geojson` and `raw/parcels_2025_mattapan.geojson`), so the script takes their paths:
+
+```bash
+/opt/anaconda3/envs/building_codes/bin/python -I web/scripts/add_axon_fields.py \
+    --edges outputs/parcel_edges.geojson --assess raw/parcels_2025_mattapan.geojson
+```
+
+Use `--dry-run` to see the counts without writing. The script's header lists the known limits.
+
 ## Tests
 
 | Suite               | File                                 | What it checks                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -154,6 +170,7 @@ The script reads from the shared project Drive's `Data/` folder and takes about 
 | Rules               | `src/rules/rules.test.ts`          | Hand-picked cases, including the spreadsheet's test parcels: lot-size groups, coverage limits, site check, fire access, key option outcomes, help-paying limits.                                                                                                                                                                                                                                                                                        |
 | Whole-dataset sweep | `src/rules/dataset.test.ts`        | Every supported parcel × every design for its lot size × every answer (over 50,000 evaluations). Nothing crashes, every status is valid, and no text shows `NaN` or `undefined`. Also checks that map colours match what the tool does with each lot, and that the income tables are consistent.                                                                                                                                                  |
 | Site plans          | `src/components/SitePlan.test.tsx` | Renders the diagrams for about 225 real lots. Checks no broken coordinates, shapes stay on the drawing, the house follows the measured side yards, and the garage is drawn.                                                                                                                                                                                                                                                                             |
+| 3D sketch | `src/axon/*.test.ts` | Renders the sketch for a spread of real lots (finite geometry, house drawn after the lot), checks the ADU volumes for every option (including the backyard 5 ft separation), and compares the generator with the reference axon files. The comparison runs only when `AXON_REFERENCE_DIR` points at the unzipped `json.zip` (Team Drive, `Mattapan Visuals/json/`); otherwise it's skipped. |
 | Advocacy analysis | `advocacy/scripts/analysis.test.ts` | The analysis's site check matches the tool's on every parcel; no rule change ever makes a lot worse; lack of space always outranks rules; the 5 ft vs 8 ft side-yard example. |
 | Browser smoke | `e2e/*.spec.ts` | In a real Chromium against the production build. **Tool:** the full find → details → options → questions → result flow, "how we reached this result", the not-possible and irregular-lot screens, the static pages, dropdowns. **Advocacy page:** all maps render, rule toggles update the counts, lot details open, charts render. **Both:** no horizontal scrolling at phone width. Pages without a map never download the map library; a slow download shows "Loading…"; a failed download shows the error screen with developer info. **Telemetry:** the flow sends the expected events, and no event contains an address, lot ID or typed text; every address on screen is masked in replays. Any app error fails the test. |
 

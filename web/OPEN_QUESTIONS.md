@@ -71,6 +71,20 @@ or more confident calls are in [ASSUMPTIONS.md](ASSUMPTIONS.md).
 16. **Unknown values on the "not possible" screen.** It lists failing checks from map estimates. Should users be able
     to correct a measured value (e.g. side yard) and re-run, as Figma suggests for property facts?
 
+## 3D sketch
+
+20. **Lot orientation.** About a quarter of reference lots are drawn with the street on a side rather than the bottom,
+    and the reference's rule for this isn't reproduced. Decide whether to keep investigating (see the generator's
+    test notes) or accept about 74% agreement within 3 ft for the first release.
+21. **Gable roof heights.** The reference uses 8 ft or 13 ft for gables (and 7 or 12 ft for hips). The rule that picks
+    between them is unknown. Should the team supply the rule, or accept the 8 ft default?
+22. **Neighbour radius and height.** The 250 ft radius and 20 ft neighbour height are guesses. Check them against the
+    reference drawings, or use measured heights from the building data.
+23. **ADU placement.** The 3D view uses the plan sketch's illustrative layout, not the calculated result for each
+    design. Should it show the calculated placement from the result page, once one exists?
+24. **Reference data in CI.** The full comparison needs the team's `json.zip`, which isn't in the repo. Commit a small
+    fixture so CI runs the comparison, or keep it manual?
+
 ## Advocacy page
 
 17. **The "physical space" baseline decides what counts as a rule problem.** The thresholds (3 ft clearance, 10 ft
