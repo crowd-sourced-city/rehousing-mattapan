@@ -254,6 +254,7 @@ details.exp .exp-body > * + * { margin-top: 10px; }
 .design-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .design-list .d { background: var(--callout); padding: 14px 16px; border-radius: 8px; }
 .design-list .d q { font-family: var(--body); font-style: italic; font-size: 14px; color: var(--ink-muted); display: block; margin-top: 4px; }
+.design-list .d img { display: block; width: 100%; height: auto; border-radius: 6px; margin-bottom: 10px; background: var(--paper); }
 .howto { counter-reset: h; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; }
 .howto li { list-style: none; counter-increment: h; }
 .howto li::before { content: counter(h); display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--ink); color: #fff; font-weight: 800; margin-bottom: 10px; }

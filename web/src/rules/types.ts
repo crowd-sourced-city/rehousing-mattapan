@@ -26,6 +26,10 @@ export interface Parcel {
   houseDepth: number | null;
   houseHeight: number | null;
   stories: number | null;
+  /** Rotation (deg) that levels the street-facing edge for the 3D sketch; see scripts/add_axon_fields.py. */
+  frontAngle?: number | null;
+  /** Assessor roof code, e.g. "G - Gable". */
+  roofType?: string | null;
   grossArea: number | null;
   livingArea: number | null;
   yearBuilt: number | null;

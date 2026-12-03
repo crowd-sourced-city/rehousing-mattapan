@@ -210,6 +210,57 @@ parcel's measured values (`web/src/components/SitePlan.tsx`, inputs from `basePl
 - **Not drawn:** sheds and other non-garage outbuildings, driveways, and the exact position of the second street on a
   corner lot.
 
+## 3D axon sketch
+
+The 3D sketch (`web/src/axon/`, `web/src/components/AxonView.tsx`) appears on the option cards and on each option's
+detail page. Like the plan diagrams, it's an illustration: **it never changes a status or a number in a result.**
+
+**Frame and geometry**
+
+- Lot and building shapes come from the site's own `parcels.geojson` and `buildings.geojson`, projected to local feet
+  around 42.27 N, 71.09 W. The front is the street-facing edge, drawn at the bottom.
+- `frontAngle` (in `parcels.json`) is the rotation that levels the front edge, with the street at the bottom. It's
+  measured from the classified front edge (3,774 parcels). The 136 parcels without one use their longest lot side.
+  `web/scripts/add_axon_fields.py` writes it.
+- The neighbouring parcels and buildings are drawn paler and semi-transparent. A neighbour counts if its centre is
+  within 250 ft of the lot's centre.
+- Neighbouring buildings have no measured height. They're drawn 20 ft tall, with a gable roof.
+
+**Heights**
+
+| Item | Rule |
+|---|---|
+| Floors | The user's confirmed floors from the Details page, rounded down (2.5 → 2). Without an answer, the city's stories, then 1. |
+| Walls | 10 ft per floor. Other buildings on the lot are 10 ft with a flat roof. |
+| Roof height | Gable 8 ft, hip 7 ft, flat 0, gambrel 10, shed 9, mansard 10. Chosen for the most common value in the reference drawings. About 89% of primary roofs match. Gables are 8 or 13 ft in the reference, and the rule isn't known. |
+| Roof shape | Gable and hip roofs sit on each house's minimum-area rectangle, with the long side as the ridge. This is an envelope, so L-shaped houses are simplified. |
+| ADU | One floor (10 ft) with a gable roof (8 ft). The floor option adds a 10 ft storey on top of the house. |
+
+**Proposed ADU placement** follows the plan sketch's rules, in feet. Like the plan, an ADU that wouldn't fit the lot
+is still drawn at a minimum 6 ft side.
+
+| Option | Drawn as |
+|---|---|
+| Split the unit | Pink box in the front half of the house, from the ground to the top of the walls. The house is see-through (40%) so the box shows. |
+| Convert the attic | The house's whole roof is pink. No other volume. |
+| Convert the basement | Translucent pink box under the house footprint, 10 ft below ground. |
+| Add another floor | Pink 10 ft storey on top of the walls, under the roof. |
+| Extend into the rear yard | Attached block behind the house, centred, width from the user's answers. |
+| Attach on the side | Block beside the house, on the side from the user's answers. |
+| Attach in the front yard | Block between the house and the street, 60% of the house width. |
+| Attach on a corner lot | Block off the street-side wall, 14 ft wide. |
+| Build in the backyard | Detached 22 × 24 ft block at the backyard spot from the detached calculation. If it would touch the house, it moves behind the house with the rules' 5 ft minimum separation (`RULES.detachedMinSeparationFt`). |
+| Adapt the garage | Pink volume over the city's garage footprint where one is on record. Without one, a backyard-style placeholder. |
+
+**Known simplifications**
+
+- About a quarter of the reference lots are drawn at a different orientation from the reference. The reference's own
+  rule isn't reproduced, and some front edges are misclassified. Measured against the 2,425 reference lots: 73.8%
+  within 3 ft, median error 0.8 ft.
+- Footprints within 3 ft of the reference: 77%.
+- Stories match the reference in 2,404 of 2,405 cases. Roof type matches in 2,404.
+- The 250 ft neighbour radius and 20 ft neighbour height are guesses that haven't been checked against the reference.
+
 ## Display
 
 - Results always carry a "preliminary, not a zoning determination" note.
