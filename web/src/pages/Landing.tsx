@@ -76,6 +76,13 @@ export default function Landing() {
           <div className="design-list">
             {OPTIONS.map((o) => (
               <div key={o.id} className="d">
+                <img
+                  src={`${import.meta.env.BASE_URL}images/adu/${o.id}.png`}
+                  alt=""
+                  width={2250}
+                  height={1500}
+                  loading="lazy"
+                />
                 <strong>{o.name}</strong> <span className="small muted">· {o.type}</span>
                 <q>{QUOTES[o.id]}</q>
               </div>
